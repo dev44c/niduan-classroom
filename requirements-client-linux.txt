@@ -1,0 +1,22 @@
+# 学生客户端 Linux 私有 runtime 依赖清单。派生自 requirements-client.txt，
+# 剔除 Windows 专属包（pywin32/dxcam/pyaudiowpatch/windnd），抓屏用 mss（X11）。
+# tools/build_runtime_linux.py 读取本文件构建 runtime/。
+psutil
+pyyaml
+cryptography
+websockets
+certifi
+httpx[http2]
+requests
+dnslib
+brotli
+sv-ttk
+customtkinter
+pyperclip
+aiortc
+mss
+pyautogui
+numpy
+Pillow
+av
+PyTurboJPEG

@@ -1,0 +1,339 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta http-equiv="X-UA-Compatible" content="IE=edge" />
+    <meta name="renderer" content="webkit" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <title>拟端电子教室</title>
+    <script id="js-enable-flag">
+      document.documentElement.className = (document.documentElement.className ? document.documentElement.className + ' ' : '') + 'js-enabled';
+    </script>
+    <style id="browser-compat-base-style">
+      html.js-enabled #js-disabled-modal { display: none !important; }
+      html:not(.js-enabled), html:not(.js-enabled) body { height: 100%; margin: 0; padding: 0; }
+      html:not(.js-enabled) #app, html.browser-unsupported #app { display: none !important; }
+    </style>
+    <noscript>
+      <style>html, body { height: 100%; margin: 0; padding: 0; } #app { display: none !important; }</style>
+    </noscript>
+  </head>
+  <body>
+    <div id="js-disabled-modal" role="alertdialog" aria-modal="true" aria-labelledby="js-disabled-title" style="position:absolute;position:fixed;top:0;left:0;right:0;bottom:0;width:100%;height:100%;z-index:2147483647;overflow:auto;background:#1f2937;background:rgba(15,23,42,0.72);">
+      <table role="presentation" cellspacing="0" cellpadding="0" border="0" style="width:100%;height:100%;border-collapse:collapse;">
+        <tr>
+          <td align="center" valign="middle" style="padding:20px;">
+            <div style="width:460px;max-width:100%;background:#ffffff;color:#1f2937;border:1px solid #d1d5db;border-radius:8px;box-shadow:0 12px 32px rgba(0,0,0,0.28);text-align:left;font-family:'Microsoft YaHei','PingFang SC','Helvetica Neue',Arial,sans-serif;font-size:14px;line-height:1.6;">
+              <div style="padding:20px 24px 14px;border-bottom:1px solid #e5e7eb;">
+                <span style="display:inline-block;width:24px;height:24px;line-height:24px;text-align:center;border-radius:12px;background:#fef3c7;color:#d97706;font-weight:bold;font-size:15px;margin-right:8px;vertical-align:middle;">!</span>
+                <span id="js-disabled-title" style="font-size:18px;font-weight:bold;color:#111827;vertical-align:middle;">当前页面无法加载（JavaScript 未启用）</span>
+              </div>
+              <div style="padding:18px 24px 14px;">
+                <p style="margin:0 0 12px;color:#374151;">检测到当前浏览器已禁用 JavaScript，或脚本运行被拦截，拟端电子教室无法正常访问。</p>
+                <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px;padding:12px 14px;margin:0 0 12px;">
+                  <div style="font-weight:bold;color:#111827;margin-bottom:6px;">请按以下方式处理后刷新页面：</div>
+                  <ul style="margin:0;padding-left:18px;color:#374151;">
+                    <li style="margin-bottom:4px;">在浏览器设置中允许本站点运行 <strong>JavaScript</strong>（并关闭脚本拦截插件）</li>
+                    <li>如仍无法访问，请更换最新版本的 <strong>Microsoft Edge</strong>、<strong>Google Chrome</strong> 或 <strong>Mozilla Firefox</strong> 浏览器</li>
+                  </ul>
+                </div>
+              </div>
+              <div style="padding:0 24px 20px;text-align:right;">
+                <a href="" style="display:inline-block;padding:8px 18px;background:#2563eb;color:#ffffff;text-decoration:none;border-radius:4px;font-size:14px;">已启用，刷新页面</a>
+              </div>
+            </div>
+          </td>
+        </tr>
+      </table>
+    </div>
+    <div id="app"></div>
+    <script id="browser-compat-check">
+      (function () {
+        try {
+          var jsDisabledEl = document.getElementById('js-disabled-modal');
+          if (jsDisabledEl && jsDisabledEl.parentNode) {
+            jsDisabledEl.parentNode.removeChild(jsDisabledEl);
+          }
+        } catch (e) {}
+
+        function hasEsModuleSupport() {
+          try {
+            return 'noModule' in document.createElement('script');
+          } catch (e) {
+            return false;
+          }
+        }
+
+        function hasRequiredApis() {
+          return (
+            typeof Promise === 'function' &&
+            typeof Promise.allSettled === 'function' &&
+            typeof Proxy === 'function' &&
+            typeof Reflect === 'object' &&
+            typeof Symbol === 'function' &&
+            typeof Map === 'function' &&
+            typeof Set === 'function' &&
+            typeof WeakMap === 'function' &&
+            typeof fetch === 'function' &&
+            typeof URL === 'function' &&
+            typeof URLSearchParams === 'function' &&
+            typeof Object.assign === 'function' &&
+            typeof Object.entries === 'function' &&
+            typeof Object.fromEntries === 'function' &&
+            typeof Object.hasOwn === 'function' &&
+            typeof Array.prototype.at === 'function' &&
+            typeof String.prototype.replaceAll === 'function' &&
+            typeof structuredClone === 'function' &&
+            typeof AbortController === 'function' &&
+            (typeof AbortSignal === 'function' || typeof AbortSignal === 'object') &&
+            !!AbortSignal &&
+            typeof AbortSignal.timeout === 'function' &&
+            typeof globalThis !== 'undefined' &&
+            typeof ResizeObserver !== 'undefined' &&
+            !!ResizeObserver &&
+            typeof IntersectionObserver !== 'undefined' &&
+            !!IntersectionObserver
+          );
+        }
+
+        function hasRequiredCss() {
+          try {
+            return (
+              typeof CSS !== 'undefined' &&
+              typeof CSS.supports === 'function' &&
+              CSS.supports('--a', '0') &&
+              CSS.supports('inset', '0') &&
+              CSS.supports('color', 'color-mix(in srgb, #000 50%, #fff)')
+            );
+          } catch (e) {
+            return false;
+          }
+        }
+
+        function hasRequiredSyntax() {
+          try {
+            new Function(
+              'var o={a:1},x=null;x??=o?.a;' +
+              'return (async function(){' +
+                'class C{#p=1;f=2;static{C.s=3}m(){return this.#p+this.f+C.s}}' +
+                'return (new C()).m()+x;' +
+              '});'
+            );
+            return true;
+          } catch (e) {
+            // Only SyntaxError indicates missing JS syntax support;
+            // EvalError may occur under a reverse proxy's strict CSP and should not false-positive.
+            return !(e && e.name === 'SyntaxError');
+          }
+        }
+
+        function detectUnsupportedReason() {
+          if (!hasEsModuleSupport()) {
+            return 'no-esm';
+          }
+          if (!hasRequiredApis()) {
+            return 'missing-api';
+          }
+          if (!hasRequiredCss()) {
+            return 'missing-css';
+          }
+          if (!hasRequiredSyntax()) {
+            return 'missing-syntax';
+          }
+          return '';
+        }
+
+        function isOwnScriptError(filename) {
+          if (!filename) {
+            return true;
+          }
+          var f = String(filename);
+          if (/^(chrome|moz|safari|edge|ms-browser)-extension:/i.test(f)) {
+            return false;
+          }
+          try {
+            if (window.location && window.location.origin) {
+              return f.indexOf(window.location.origin) === 0;
+            }
+          } catch (e) {}
+          return true;
+        }
+
+        function isBootCompatibilityError(errName, msg) {
+          if (errName === 'SyntaxError' || /SyntaxError/i.test(msg)) {
+            return true;
+          }
+          if (errName === 'ReferenceError' || /ReferenceError/i.test(msg)) {
+            return true;
+          }
+          if (errName === 'TypeError' || /TypeError/i.test(msg)) {
+            if (/Failed to fetch|NetworkError|Load failed|dynamically imported module|Importing a module script failed/i.test(msg)) {
+              return false;
+            }
+            return true;
+          }
+          return false;
+        }
+
+        function showUnsupportedDialog() {
+          if (window.__BROWSER_UNSUPPORTED_SHOWN__) {
+            return;
+          }
+          window.__BROWSER_UNSUPPORTED__ = true;
+          window.__BROWSER_UNSUPPORTED_SHOWN__ = true;
+
+          var descText =
+            '检测到您当前使用的浏览器内核版本过低或不支持所需特性（如 IE、旧版 Edge / Chrome 或低版本 Chromium 内核浏览器），页面无法正常加载。';
+          var alertMsg =
+            '当前浏览器版本过低或不支持访问本系统（不支持 IE 及低版本 Edge / Chrome / Chromium 内核浏览器）。\n\n' +
+            '请更换或升级至最新版本的 Microsoft Edge、Google Chrome 或 Mozilla Firefox 浏览器后重新访问。';
+
+          function mountDialog() {
+            try {
+              if (!document.body || document.getElementById('browser-unsupported-modal')) {
+                return;
+              }
+              if (document.documentElement) {
+                var cls = document.documentElement.className || '';
+                if (cls.indexOf('browser-unsupported') === -1) {
+                  document.documentElement.className = (cls ? cls + ' ' : '') + 'browser-unsupported';
+                }
+              }
+              var appEl = document.getElementById('app');
+              if (appEl && appEl.style) {
+                appEl.style.display = 'none';
+              }
+              if (document.body.style) {
+                document.body.style.margin = '0';
+              }
+
+              var overlay = document.createElement('div');
+              overlay.id = 'browser-unsupported-modal';
+              overlay.setAttribute('role', 'alertdialog');
+              overlay.setAttribute('aria-modal', 'true');
+              overlay.setAttribute('aria-labelledby', 'browser-compat-title');
+              overlay.style.cssText =
+                'position:absolute;position:fixed;top:0;left:0;right:0;bottom:0;' +
+                'width:100%;height:100%;z-index:2147483647;overflow:auto;' +
+                'background:#1f2937;background:rgba(15,23,42,0.72);';
+
+              overlay.innerHTML =
+                '<table role="presentation" cellspacing="0" cellpadding="0" border="0" style="width:100%;height:100%;border-collapse:collapse;">' +
+                  '<tr><td align="center" valign="middle" style="padding:20px;">' +
+                    '<div style="width:460px;max-width:100%;background:#ffffff;color:#1f2937;border:1px solid #d1d5db;border-radius:8px;box-shadow:0 12px 32px rgba(0,0,0,0.28);text-align:left;font-family:\'Microsoft YaHei\',\'PingFang SC\',\'Helvetica Neue\',Arial,sans-serif;font-size:14px;line-height:1.6;">' +
+                      '<div style="padding:20px 24px 14px;border-bottom:1px solid #e5e7eb;">' +
+                        '<span style="display:inline-block;width:24px;height:24px;line-height:24px;text-align:center;border-radius:12px;background:#fef3c7;color:#d97706;font-weight:bold;font-size:15px;margin-right:8px;vertical-align:middle;">!</span>' +
+                        '<span id="browser-compat-title" style="font-size:18px;font-weight:bold;color:#111827;vertical-align:middle;">当前浏览器不支持访问</span>' +
+                      '</div>' +
+                      '<div style="padding:18px 24px 10px;">' +
+                        '<p id="browser-compat-desc" style="margin:0 0 12px;color:#374151;"></p>' +
+                        '<div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px;padding:12px 14px;margin:0 0 14px;">' +
+                          '<div style="font-weight:bold;color:#111827;margin-bottom:6px;">请更换或升级至最新版本的浏览器后重新访问：</div>' +
+                          '<ul style="margin:0;padding-left:18px;color:#374151;">' +
+                            '<li><strong>Microsoft Edge</strong>（最新版，推荐）</li>' +
+                            '<li><strong>Google Chrome</strong>（谷歌浏览器最新版）</li>' +
+                            '<li><strong>Mozilla Firefox</strong>（火狐浏览器最新版）</li>' +
+                          '</ul>' +
+                          '<div style="margin-top:8px;font-size:12px;color:#6b7280;">提示：如使用 360、QQ、搜狗等浏览器，请切换至「极速模式」并将浏览器更新到最新版本。</div>' +
+                        '</div>' +
+                        '<div style="margin:0 0 6px;font-size:12px;color:#6b7280;">当前访问地址（点击可全选复制，以便在新浏览器中打开）：</div>' +
+                        '<input id="browser-compat-url" type="text" readonly="readonly" style="width:100%;box-sizing:border-box;padding:7px 10px;border:1px solid #cbd5e1;border-radius:4px;background:#f9fafb;color:#111827;font-size:13px;" />' +
+                      '</div>' +
+                      '<div style="padding:12px 24px 20px;text-align:right;">' +
+                        '<button id="browser-compat-reload" type="button" style="padding:8px 18px;background:#2563eb;color:#ffffff;border:none;border-radius:4px;font-size:14px;cursor:pointer;">刷新重试</button>' +
+                      '</div>' +
+                    '</div>' +
+                  '</td></tr>' +
+                '</table>';
+
+              document.body.appendChild(overlay);
+
+              var descEl = document.getElementById('browser-compat-desc');
+              if (descEl) {
+                descEl.appendChild(document.createTextNode(descText));
+              }
+
+              var urlInput = document.getElementById('browser-compat-url');
+              if (urlInput) {
+                urlInput.value = (typeof window.location !== 'undefined' && window.location.href) ? window.location.href : '';
+                urlInput.onclick = function () {
+                  try {
+                    this.select();
+                  } catch (e) {}
+                };
+              }
+
+              var reloadBtn = document.getElementById('browser-compat-reload');
+              if (reloadBtn) {
+                reloadBtn.onclick = function () {
+                  try {
+                    window.location.reload();
+                  } catch (e) {}
+                };
+              }
+            } catch (e) {}
+          }
+
+          try {
+            if (document.body) {
+              mountDialog();
+            } else if (window.addEventListener) {
+              window.addEventListener('DOMContentLoaded', mountDialog, false);
+            } else if (window.attachEvent) {
+              window.attachEvent('onload', mountDialog);
+            }
+          } catch (e) {}
+
+          try {
+            setTimeout(function () {
+              try {
+                window.alert(alertMsg);
+              } catch (e) {}
+            }, 50);
+          } catch (e) {
+            try {
+              window.alert(alertMsg);
+            } catch (e2) {}
+          }
+        }
+
+        var reason = detectUnsupportedReason();
+        if (reason) {
+          showUnsupportedDialog();
+          return;
+        }
+
+        if (window.addEventListener) {
+          window.addEventListener('error', function (event) {
+            if (window.__APP_MOUNTED__ || window.__BROWSER_UNSUPPORTED_SHOWN__) {
+              return;
+            }
+            if (!isOwnScriptError(event && event.filename)) {
+              return;
+            }
+            var err = event && event.error;
+            var msg = (event && event.message) ? String(event.message) : '';
+            var errName = (err && err.name) ? String(err.name) : '';
+            if (isBootCompatibilityError(errName, msg)) {
+              showUnsupportedDialog();
+            }
+          }, false);
+
+          window.addEventListener('unhandledrejection', function (event) {
+            if (window.__APP_MOUNTED__ || window.__BROWSER_UNSUPPORTED_SHOWN__) {
+              return;
+            }
+            var r = event && event.reason;
+            var errName = (r && r.name) ? String(r.name) : '';
+            var msg = (r && r.message) ? String(r.message) : (r ? String(r) : '');
+            if (isBootCompatibilityError(errName, msg)) {
+              showUnsupportedDialog();
+            }
+          }, false);
+        }
+      })();
+    </script>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

@@ -1,0 +1,144 @@
+# 服务端配置文件示例
+# 首次运行时自动生成，请修改 secret_key 和管理员密码
+
+server:
+  host: "0.0.0.0"
+  port: 8080
+  secret_key: "your-secret-key-change-me"  # 学生端连接密钥，请修改
+  debug: false
+  # HTTPS（两项同时填写才启用；留空则用 HTTP）
+  # ssl_certfile: "/path/to/server.crt"
+  # ssl_keyfile: "/path/to/server.key"
+  # 证书不可用时怎么办：
+  #   fallback - 打印诊断、降级为 HTTP 继续启动（默认，避免整堂课停摆）
+  #   fail     - 打印诊断后拒绝启动（宁可停服也不用明文）
+  # ssl_on_error: "fallback"
+  cors_allowed_origins:
+    - "http://localhost:3000"
+    - "http://127.0.0.1:3000"
+    - "http://localhost:8080"
+    - "http://127.0.0.1:8080"
+
+# 部署模式与局域网发现
+# mode:
+#   auto   - 自动判定（绑定到私网段则视为 local，启用 UDP 应答）
+#   local  - 强制本地（老师机部署，启用 UDP 发现应答）
+#   remote - 强制远程（云端部署，禁用 UDP 应答）
+deployment:
+  mode: "auto"
+  discovery_port: 8079  # 额外发现端口；同时监听固定入口 UDP 8079
+
+# 开机(网络唤醒 WOL)：仅本地局域网模式可用。分批发送防止机房同时上电跳闸
+wol:
+  batch_size: 10            # 每批唤醒台数
+  batch_interval_sec: 2.0   # 批间隔(秒)
+
+auth:
+  jwt_secret: "your-jwt-secret-change-me"   # JWT 密钥，请修改
+  token_expire_hours: 24
+  admin_username: "admin"
+  admin_password: "admin123"                # 初始管理员密码：首次登录后会被强制要求修改（修改后旧密码失效）
+  min_password_length: 8                    # 新密码最小长度
+  force_password_change_on_default: true    # 使用初始管理员密码登录时：后端将拦截除改密接口外的所有管理功能
+
+  # ===== 动态口令 (TOTP) =====
+  mfa:
+    enabled: true                           # 总开关；关闭后已绑定也不强制
+    totp_enabled: true
+    totp_required_for_role: []              # 强制绑定 TOTP 的角色；默认空=不强制，TOTP 为可选项
+    backup_code_count: 10                   # 每次重新生成的备份码个数
+    totp_window: 1                          # 接受 ±N 个 30 秒窗口，应对时钟漂移
+    mfa_token_ttl_sec: 300                  # 输完密码后到输完 OTP 的最长间隔（秒）
+
+  # ===== 通行密钥 (Passkey / WebAuthn) =====
+  # rp_id 必须与浏览器地址栏域名一致（不带协议端口）。
+  # 本地开发用 localhost 在浏览器是 WebAuthn 特例，HTTP 可用；生产强制 HTTPS。
+  webauthn:
+    enabled: true
+    rp_id: "localhost"                      # 生产请改为实际域名，例如 "classroom.example.com"
+    rp_name: "课堂管控系统"
+    allowed_origins:                        # 浏览器允许的完整 Origin（带协议端口）
+      - "http://localhost:3000"
+      - "http://localhost:8080"
+    require_user_verification: true         # 强制生物识别 / PIN
+    challenge_ttl_sec: 300
+
+  # ===== 登录失败锁定 + IP 限流 =====
+  lockout:
+    enabled: true
+    user_max_failures: 5                    # 同账号窗口内最大失败次数
+    user_window_minutes: 15                 # 失败统计窗口（分钟）
+    user_lockout_minutes: 30                # 触发后锁定时长（分钟）
+    ip_max_failures: 20                     # 同 IP 窗口内最大失败次数
+    ip_window_minutes: 1
+    ip_block_minutes: 10
+    retention_days: 7                       # 失败记录保留天数
+
+  # ===== 会话管理 / 可信设备 =====
+  session:
+    jti_enabled: true                       # 启用 JWT jti + 吊销列表
+    trusted_device_days: 30                 # 可信设备 cookie 有效期（天）
+    max_sessions_per_user: 10               # 0=不限制
+
+# 公告广播（教师端向选中学生设备弹窗提示）
+announce:
+  title_max_length: 100                     # 标题最大长度
+  message_max_length: 2000                  # 内容最大长度
+  command_timeout_sec: 10.0                 # 等待设备响应超时（秒）
+
+# 屏幕监看（MVP：低帧率缩略图轮询）
+screenwatch:
+  enabled: true
+  default_width: 320
+  default_height: 180
+  default_quality: 45
+  max_width: 1920
+  max_height: 1080
+  max_quality: 90
+  command_timeout_sec: 6.0
+  max_image_base64_length: 900000
+
+# 文件下发 / 作业回收（基础流程）
+file_transfer:
+  enabled: true
+  base_dir_name: "file_transfer"          # 位于数据目录下的子目录名
+  outgoing_dir_name: "outgoing"           # 教师端上传文件存放目录
+  submissions_dir_name: "submissions"     # 学生端回收文件存放目录
+  max_outgoing_file_bytes: 1073741824     # 教师端单文件默认 1GB；设为 0 表示不限制（本地部署推荐）
+  max_submission_file_bytes: 0            # 学生端回传/作业回收上限；0 = 不限制（本地部署推荐）
+  command_timeout_sec: 60.0               # 等待设备下载/上传并回执的超时（秒）
+  max_bundle_files: 200                   # 打包下载：最多包含多少个文件；0 = 不限制
+  max_bundle_total_bytes: 0               # 打包下载：总文件大小上限；0 = 不限制（约 500MB 可写 524288000）
+  download_token_ttl_sec: 3600.0          # 下发下载 token 有效期（秒）
+  upload_token_ttl_sec: 3600.0            # 回收上传 token 有效期（秒）
+  max_tokens: 5000                        # token 内存上限（避免异常占用内存）
+
+# WebUI 设备标签里"设备 id"的展示方式（全局，管理员可在系统设置里改）
+# 计算机名与签到学生姓名始终显示，此处只控制 id 部分
+device_display:
+  id_mode: "full"                         # full=完整16位 / short=前 id_short_len 位 / hidden=不显示 id
+  id_short_len: 8                         # short 模式下显示的前缀长度（1-16）
+
+# 启动自检
+startup:
+  strict: true                              # true=存在错误时阻止启动
+  check_port_conflict: true                 # 启动前检测 host:port 是否可监听
+  check_data_dir_writable: true             # 检测数据目录可写（权限不足会报错）
+
+# WebRTC ICE 服务器（同时用于「远程桌面」与「学生投屏」两个 WebRTC 功能）
+remote_desktop:
+  # 额外的 ICE 服务器（STUN/TURN）。留空则仅 host candidate（同网段可用），
+  # 远程桌面前端另会回退公网 Google STUN。
+  # 内网 / 跨 NAT 部署建议自建 TURN（如 coturn）并在此填入：
+  ice_servers: []
+  #   - urls: "stun:stun.example.com:3478"
+  #   - urls: "turn:turn.example.com:3478"
+  #     username: "classroom"
+  #     credential: "your-turn-secret"
+
+# 数据目录（留空则使用项目根 ./data/）
+# 数据库、文件分发、日志等都会写到这里
+# 旧版本曾使用 C:\ProgramData\ClassroomControl\server\，启动时会自动迁移
+data_dir: ""
+# 备份包存放目录(留空 = 数据目录下 backups/;可改为其他盘符路径)
+# backups_dir: "D:/classroom_backups"

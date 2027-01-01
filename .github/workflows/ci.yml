@@ -1,0 +1,66 @@
+name: CI
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+    branches: [main, master]
+
+jobs:
+  backend-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install Python server dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements-server.txt
+      - name: Compile check & community tests
+        run: |
+          python -m compileall -q community_wire.py frame_codec.py server netguard
+          python -m unittest discover -s tests -p "test_*.py" -v
+
+  web-build-and-test:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Install dependencies
+        run: npm ci
+      - name: Type-check & build admin UI
+        run: npm run build:check
+      - name: Type-check & build student UI
+        run: npm run build:student
+      - name: Unit tests
+        run: npm run test:unit
+
+  repo-hygiene:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify zero closed-source C++ files, binaries, or license secrets
+        run: |
+          python3 - <<'PY'
+          import pathlib, sys
+          bad = []
+          forbidden_ext = {".cpp", ".hpp", ".h", ".c", ".cmake", ".exe", ".dll", ".lic", ".pem", ".key", ".pyd", ".db"}
+          for p in pathlib.Path(".").rglob("*"):
+              if ".git" in p.parts or not p.is_file():
+                  continue
+              if p.suffix.lower() in forbidden_ext or p.name in {"CMakeLists.txt", "server_config.yaml", "client_config.yaml"}:
+                  bad.append(p.as_posix())
+          if bad:
+              print("Forbidden files in Community repo:", bad)
+              sys.exit(1)
+          print("Repo hygiene check PASSED")
+          PY

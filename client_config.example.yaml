@@ -1,0 +1,29 @@
+# 学生端配置文件示例
+# 装机通常只需修改 server.url 和 server.secret_key，其余全部有内置默认、
+# 或由服务端运行时下发。无需逐机维护厚配置。
+
+server:
+  url: "ws://192.168.1.100:8080/ws/client"   # 服务端 WebSocket 地址
+  secret_key: "your-secret-key-change-me"     # 与服务端 secret_key 一致，否则连不上
+  # ↓ 以下为连接自举参数，一般无需修改
+  reconnect_interval: 5
+  heartbeat_interval: 30
+  reconnect_backoff_base: 1.0
+  reconnect_backoff_factor: 2.0
+  reconnect_backoff_max: 30.0
+  reconnect_backoff_jitter: 0.2
+  reconnect_max_attempts: 0            # 0 = 无限重试
+  outbox_max_messages: 200
+  status_report_interval: 60
+
+# ── 高级覆盖（可选）────────────────────────────────────────────────
+# 其余所有设置（screenwatch / classroom_* / filetransfer / filemanager /
+# remotedesktop / announce / discovery / log / native）都有内置默认，
+# 字段名与默认值以 client/config.py 里的 dataclass 为准。如需在本机覆盖，
+# 只写要改的字段，例如：
+#
+# filemanager:
+#   access_mode: "restricted"      # full | restricted
+#
+# discovery:
+#   port: 8079                     # 额外发现端口，同时自动探测固定入口 8079

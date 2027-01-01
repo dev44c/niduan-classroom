@@ -1,0 +1,51 @@
+# 共享依赖
+pyyaml
+cryptography
+websockets
+
+# 服务端依赖
+certifi
+fastapi
+uvicorn
+pydantic
+httpx[http2]
+python-multipart
+openpyxl
+python-docx
+# 登录安全：动态口令（TOTP）与通行密钥（WebAuthn / FIDO2）
+pyotp
+webauthn
+
+# 学生端依赖
+dnslib
+brotli
+requests
+# 应用管控「启动即拦截」用 WMI 进程创建事件（win32com）；publisher 匹配亦可选用。
+# 未装时 ProcessStartWatcher 自动降级，轮询守护仍生效。
+pywin32; sys_platform == "win32"
+# 进程/系统资源采样：客户端 sysctl/foreground_probe/resource_monitor + 服务端 restart。
+psutil
+# 文件提交弹窗的拖拽支持（可选；导入失败会自动降级为仅点击选择）
+windnd; sys_platform == "win32"
+# 学生端 tkinter 窗口的 Sun Valley 主题（可选；导入失败会自动降级到原生 tk 配色）
+sv-ttk
+# 现代化 tkinter 控件库（可选；关键窗口使用，未装则降级到原 tk 实现）
+customtkinter
+
+# 远程桌面依赖（学生端）
+aiortc
+mss
+# 首选：DXGI Desktop Duplication，帧率/CPU/兼容性均优于 mss
+dxcam; sys_platform == "win32"
+pyautogui
+pyaudiowpatch; sys_platform == "win32"
+numpy
+Pillow
+av
+pyperclip
+
+# 屏幕广播 JPEG 加速解码（可选；import 失败会自动降级到 Pillow）
+PyTurboJPEG
+
+# IANA timezone database for Windows session end_at validation
+tzdata>=2025.2

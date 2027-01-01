@@ -1,0 +1,47 @@
+# 学生客户端私有运行时(runtime/)的依赖清单 —— 只装客户端真正 import 的包。
+#
+# 为什么单列：requirements.txt 是 服务端+客户端+构建 的合集，把它整套装进客户端
+# runtime 会塞进一堆客户端从不 import 的服务端依赖（fastapi/uvicorn/pydantic/
+# openpyxl/python-docx/pyotp/webauthn/python-multipart 等，约 30MB+），白白增大安装
+# 包。tools/build_runtime.py 优先用本文件构建 runtime；本文件不存在时回退
+# requirements.txt。
+#
+# 维护：在 client/ netguard/ 新增第三方 import 时，把对应包加到这里。判定方法：
+#   grep -rE "^(import|from) <pkg>" client netguard main_new.py
+# 服务端/构建专用包（不被客户端 import）请勿加入。
+# 应用管控「启动即拦截」用 WMI 进程创建事件（win32com）；publisher 匹配亦可选用。
+# 未装时 ProcessStartWatcher 自动降级，轮询守护仍生效。
+pywin32; sys_platform == "win32"
+# 进程/系统资源采样：sysctl(音量锁进程归因)、foreground_probe(PID→进程名)、
+# resource_monitor(CPU/内存/磁盘瓶颈检测)。未装时各模块自动降级/停用。
+psutil
+# ── 共享 ──
+pyyaml
+cryptography
+websockets
+certifi
+
+# ── 网络/HTTP（客户端多处使用 httpx 与 requests）──
+httpx[http2]
+requests
+
+# ── NetGuard / 协议 ──
+dnslib
+brotli
+
+# ── 学生端 UI（tkinter 增强）──
+windnd; sys_platform == "win32"
+sv-ttk
+customtkinter
+pyperclip
+
+# ── 远程桌面 / 屏幕广播（音视频、截屏、输入）──
+aiortc
+mss
+dxcam; sys_platform == "win32"
+pyautogui
+pyaudiowpatch; sys_platform == "win32"
+numpy
+Pillow
+av
+PyTurboJPEG

@@ -1,0 +1,18 @@
+# 拟端电子教室（社区版）服务端独立依赖清单（适用于 Linux / Windows 服务端）
+pyyaml
+cryptography
+websockets
+certifi
+fastapi
+uvicorn
+pydantic
+httpx[http2]
+python-multipart
+openpyxl
+python-docx
+pyotp
+webauthn
+psutil
+Pillow
+aiortc
+tzdata>=2025.2

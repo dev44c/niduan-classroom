@@ -1,0 +1,15 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "types": []
+  },
+  "include": [
+    "src/vite-env.d.ts",
+    "src/student/**/*.ts",
+    "src/student/**/*.vue"
+  ],
+  "exclude": [
+    "src/student/**/*.test.ts"
+  ],
+  "references": []
+}

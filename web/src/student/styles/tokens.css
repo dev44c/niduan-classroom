@@ -1,0 +1,201 @@
+/* Shared Student UI Flat Design Tokens — aligned with Server WebUI (web/src/styles/index.scss).
+ * Supports Dark (default) and Light themes via html[data-color-scheme="dark" | "light"].
+ */
+:root,
+:root[data-color-scheme='dark'] {
+  color-scheme: dark;
+
+  /* Flat surfaces (mirrors Server WebUI html.dark) */
+  --bg: #0f131a;
+  --bg-card: #171b24;
+  --bg-surface: #1e242f;
+  --bg-header: #171b24;
+  --bg-card-hover: #1e242f;
+  --bg-input: #171b24;
+  --bg-elevated: #232a36;
+  --bg-subtle: rgba(255, 255, 255, 0.04);
+  --bg-subtle-hover: rgba(255, 255, 255, 0.08);
+  --bg-active-row: rgba(76, 141, 255, 0.14);
+  --backdrop: rgba(9, 12, 18, 0.72);
+  --code-bg: #11151d;
+
+  /* Crisp 1px borders */
+  --border: #2a3140;
+  --border-soft: #232a36;
+  --border-strong: #3a4356;
+
+  /* Text hierarchy */
+  --fg: #eef2f8;
+  --fg-secondary: #cfd6e3;
+  --fg-dim: #9aa6b6;
+  --fg-muted: #7b8696;
+
+  /* Brand & semantic accents (mirrors Server WebUI) */
+  --accent: #4c8dff;
+  --accent-hover: #3d7beb;
+  --accent-soft: #1e2a45;
+  --accent-ink: #9dbeff;
+  --accent-border: rgba(76, 141, 255, 0.36);
+  --accent-glow: rgba(76, 141, 255, 0.24);
+  --on-accent: #ffffff;
+
+  --ok: #2ecc71;
+  --ok-soft: #16301f;
+  --ok-ink: #6ee7a8;
+  --ok-border: rgba(46, 204, 113, 0.34);
+
+  --warn: #e0a040;
+  --warn-soft: #33260f;
+  --warn-ink: #f3c677;
+  --warn-border: rgba(224, 160, 64, 0.36);
+
+  --gold: #e0a040;
+  --gold-soft: #33260f;
+  --gold-ink: #f3c677;
+  --gold-border: rgba(224, 160, 64, 0.36);
+
+  --danger: #ff6b6f;
+  --danger-soft: #3a1d1f;
+  --danger-ink: #ff9a9d;
+  --danger-border: rgba(255, 107, 111, 0.36);
+
+  --info: #38bdf8;
+  --info-soft: #132c3d;
+  --info-ink: #7dd3fc;
+
+  --purple: #a78bfa;
+  --purple-soft: #28203f;
+  --purple-ink: #c4b5fd;
+
+  --scrollbar-thumb: rgba(154, 166, 182, 0.24);
+  --scrollbar-thumb-hover: rgba(154, 166, 182, 0.42);
+
+  /* Flat geometry & elevation */
+  --radius-xs: 6px;
+  --radius-sm: 8px;
+  --radius-md: 10px;
+  --radius-lg: 12px;
+  --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.22);
+  --shadow-modal: 0 16px 32px -12px rgba(0, 0, 0, 0.55);
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+:root[data-color-scheme='light'] {
+  color-scheme: light;
+
+  /* Flat surfaces (mirrors Server WebUI light theme) */
+  --bg: #f4f5f7;
+  --bg-card: #ffffff;
+  --bg-surface: #fafbfc;
+  --bg-header: #ffffff;
+  --bg-card-hover: #f8fafc;
+  --bg-input: #ffffff;
+  --bg-elevated: #f0f2f5;
+  --bg-subtle: rgba(16, 24, 40, 0.04);
+  --bg-subtle-hover: rgba(16, 24, 40, 0.08);
+  --bg-active-row: rgba(46, 107, 230, 0.09);
+  --backdrop: rgba(16, 24, 40, 0.44);
+  --code-bg: #f1f5f9;
+
+  /* Crisp 1px borders */
+  --border: #e7eaef;
+  --border-soft: #eef1f5;
+  --border-strong: #d5dce6;
+
+  /* Text hierarchy */
+  --fg: #19212e;
+  --fg-secondary: #394455;
+  --fg-dim: #5c6878;
+  --fg-muted: #8a95a5;
+
+  /* Brand & semantic accents (mirrors Server WebUI) */
+  --accent: #2e6be6;
+  --accent-hover: #2257c9;
+  --accent-soft: #e9f0fe;
+  --accent-ink: #1b4fb8;
+  --accent-border: rgba(46, 107, 230, 0.3);
+  --accent-glow: rgba(46, 107, 230, 0.16);
+  --on-accent: #ffffff;
+
+  --ok: #18a957;
+  --ok-soft: #e6f6ec;
+  --ok-ink: #127c40;
+  --ok-border: rgba(24, 169, 87, 0.32);
+
+  --warn: #d97706;
+  --warn-soft: #fef3c7;
+  --warn-ink: #a15807;
+  --warn-border: rgba(217, 119, 6, 0.32);
+
+  --gold: #d97706;
+  --gold-soft: #fef3c7;
+  --gold-ink: #a15807;
+  --gold-border: rgba(217, 119, 6, 0.32);
+
+  --danger: #e5484d;
+  --danger-soft: #fceaea;
+  --danger-ink: #b92b30;
+  --danger-border: rgba(229, 72, 77, 0.32);
+
+  --info: #0284c7;
+  --info-soft: #e0f2fe;
+  --info-ink: #0369a1;
+
+  --purple: #7c3aed;
+  --purple-soft: #f3e8ff;
+  --purple-ink: #6d28d9;
+
+  --scrollbar-thumb: rgba(92, 104, 120, 0.24);
+  --scrollbar-thumb-hover: rgba(92, 104, 120, 0.42);
+
+  /* Flat geometry & elevation */
+  --shadow-card: 0 1px 2px rgba(16, 24, 40, 0.04), 0 1px 3px rgba(16, 24, 40, 0.06);
+  --shadow-modal: 0 16px 32px -12px rgba(16, 24, 40, 0.2), 0 2px 6px rgba(16, 24, 40, 0.05);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#app {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: var(--bg);
+  color: var(--fg);
+  font-family: 'Microsoft YaHei UI', 'Segoe UI', system-ui, -apple-system, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  user-select: none;
+}
+
+button {
+  font-family: inherit;
+}
+
+input,
+textarea {
+  user-select: text;
+  font-family: inherit;
+}
+
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--scrollbar-thumb);
+  border-radius: 999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--scrollbar-thumb-hover);
+}

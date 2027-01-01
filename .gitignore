@@ -1,0 +1,45 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.pytest_cache/
+build/
+dist/
+.venv/
+venv/
+
+# Local runtime & private configuration (never commit secrets or live data)
+server_config.yaml
+client_config.yaml
+data/
+downloads/
+tmp/
+.netguard_data/
+*.log
+*.db
+*.sqlite
+*.sqlite3
+*.zip
+*.lic
+*.pem
+*.key
+
+# Node / Web frontend
+web/node_modules/
+web/dist/
+web/*.tsbuildinfo
+client/assets/student_ui/
+
+# Precompiled Windows C++20 accelerator binaries (download from GitHub Releases)
+client/native/*.exe
+client/native/*.pdb
+client/native/*.dll
+!client/native/README.md
+
+# IDE & OS
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+nul

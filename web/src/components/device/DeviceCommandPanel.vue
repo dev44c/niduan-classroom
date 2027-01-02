@@ -106,7 +106,7 @@
           />
         </template>
         <template v-else>
-          <img v-if="currentImage" class="dcp-screen-img" :src="currentImage" alt="screen" />
+          <LiveScreenFrame v-if="currentImage" class="dcp-screen-img" :src="currentImage" fit="contain" alt="screen" />
           <div v-else class="dcp-screen-empty">
             <el-icon :size="36"><Picture /></el-icon>
             <span>{{ device.online ? '正在获取屏幕…' : '设备离线' }}</span>
@@ -599,6 +599,7 @@ import {
 } from '@element-plus/icons-vue'
 import ProcessPanel from '@/components/process/ProcessPanel.vue'
 import OpenWebpage from '@/components/device/OpenWebpage.vue'
+import LiveScreenFrame from '@/components/screenwatch/LiveScreenFrame.vue'
 import RemoteDesktop from '@/views/RemoteDesktop.vue'
 import { type ControlMode } from '@/api/remotedesktop'
 import { useScreenwatchStore, type ScreenwatchFrame } from '@/stores/screenwatch'

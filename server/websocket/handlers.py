@@ -17,13 +17,32 @@ _logger = logging.getLogger(__name__)
 _screenwatch_frame_cache: Dict[str, dict] = {}
 # 记录当前活跃的 screenwatch 推流参数（仅在仍有 admin 帧订阅者时于设备重连后自动恢复）
 _active_screenwatch_params: Dict[str, dict] = {}
+# 流状态世代号：每次新开/刷新推流递增，用于防止延迟空闲清理误删新开的流
+_screenwatch_stream_epoch: int = 0
+# 所有帧订阅者断开后的延迟停流任务（留出页面刷新/短时重连宽限期）
+_idle_screenwatch_cleanup_task: Optional[asyncio.Task] = None
+_idle_screenwatch_cleanup_epoch: int = -1
+_SCREENWATCH_IDLE_STOP_GRACE_SEC = 12.0
 # 兜底默认（与 screenwatch.max_cached_devices 默认值一致）；实际上限走 _screenwatch_cache_limit()。
 _SCREENWATCH_MAX_CACHED = 200
 
 
+def cancel_idle_screenwatch_cleanup() -> None:
+    """取消待执行的无人监看自动停流任务。"""
+    global _idle_screenwatch_cleanup_task, _idle_screenwatch_cleanup_epoch
+    task = _idle_screenwatch_cleanup_task
+    _idle_screenwatch_cleanup_task = None
+    _idle_screenwatch_cleanup_epoch = -1
+    if task is not None and not task.done():
+        task.cancel()
+
+
 def remember_screenwatch_stream(device_id: str, params: dict) -> None:
+    global _screenwatch_stream_epoch
     if device_id and isinstance(params, dict):
         _active_screenwatch_params[device_id] = dict(params)
+        _screenwatch_stream_epoch += 1
+        cancel_idle_screenwatch_cleanup()
 
 
 def forget_screenwatch_stream(device_id: str) -> None:
@@ -31,9 +50,89 @@ def forget_screenwatch_stream(device_id: str) -> None:
         _active_screenwatch_params.pop(device_id, None)
 
 
+def list_active_screenwatch_devices() -> list[str]:
+    return list(_active_screenwatch_params.keys())
+
+
 def get_active_screenwatch_params(device_id: str) -> Optional[dict]:
     p = _active_screenwatch_params.get(device_id)
     return dict(p) if isinstance(p, dict) else None
+
+
+async def _cleanup_idle_screenwatch_streams(delay_sec: float, expected_epoch: int) -> None:
+    """宽限期结束后若仍无任何帧订阅者且未新开流，自动停止所有残留推流以释放带宽与 CPU。"""
+    try:
+        if delay_sec > 0:
+            await asyncio.sleep(delay_sec)
+        if device_hub.has_frame_subscribers():
+            return
+        if _screenwatch_stream_epoch != expected_epoch:
+            return
+        targets = list(_active_screenwatch_params.keys())
+        if not targets:
+            return
+
+        # 在事件循环上同步原子摘除待停状态与缓存，避免并发发送期间发生状态分裂；
+        # 发送前再检查每台设备是否已被新的 start_stream 重新启用。
+        for did in targets:
+            _active_screenwatch_params.pop(did, None)
+            clear_screenwatch_frame_cache(did)
+
+        online_targets = [did for did in targets if device_hub.get_connection(did) is not None]
+
+        async def _stop_one(did: str) -> None:
+            if device_hub.has_frame_subscribers() or did in _active_screenwatch_params:
+                return
+            await device_hub.send_to_device_nowait(
+                did,
+                {"type": "command", "module": "screenwatch", "action": "stop_stream", "data": {}},
+            )
+
+        if online_targets:
+            await asyncio.gather(*(_stop_one(did) for did in online_targets), return_exceptions=True)
+
+        _logger.info(
+            "auto-stopped %d idle screenwatch stream(s) (%d online) after %.1fs grace period",
+            len(targets), len(online_targets), delay_sec,
+        )
+    except asyncio.CancelledError:
+        return
+    except Exception as exc:
+        _logger.debug("idle screenwatch cleanup failed: %s", exc)
+
+
+def schedule_idle_screenwatch_cleanup(delay_sec: float = _SCREENWATCH_IDLE_STOP_GRACE_SEC) -> None:
+    """当最后一个管理端帧订阅者离开时调度宽限停流；有新订阅或新开流时会自动取消。"""
+    global _idle_screenwatch_cleanup_task, _idle_screenwatch_cleanup_epoch
+    if device_hub.has_frame_subscribers():
+        cancel_idle_screenwatch_cleanup()
+        return
+    if not _active_screenwatch_params:
+        return
+    # 若当前世代已有进行中的宽限倒计时，保留原倒计时避免被外部反复重置推迟
+    if (
+        _idle_screenwatch_cleanup_task is not None
+        and not _idle_screenwatch_cleanup_task.done()
+        and _idle_screenwatch_cleanup_epoch == _screenwatch_stream_epoch
+    ):
+        return
+    cancel_idle_screenwatch_cleanup()
+    try:
+        loop = asyncio.get_running_loop()
+    except RuntimeError:
+        return
+    expected_epoch = _screenwatch_stream_epoch
+    _idle_screenwatch_cleanup_epoch = expected_epoch
+    task = loop.create_task(_cleanup_idle_screenwatch_streams(max(0.0, float(delay_sec)), expected_epoch))
+    _idle_screenwatch_cleanup_task = task
+
+    def _clear_ref(done_task: asyncio.Task) -> None:
+        global _idle_screenwatch_cleanup_task, _idle_screenwatch_cleanup_epoch
+        if _idle_screenwatch_cleanup_task is done_task:
+            _idle_screenwatch_cleanup_task = None
+            _idle_screenwatch_cleanup_epoch = -1
+
+    task.add_done_callback(_clear_ref)
 
 
 def _screenwatch_cache_limit() -> int:

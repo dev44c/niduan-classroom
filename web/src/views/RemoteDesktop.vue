@@ -366,12 +366,17 @@
 </template>
 
 <script lang="ts">
-const cachedIceServersState: { data: RTCIceServer[] | null; expiresAt: number } = { data: null, expiresAt: 0 }
+const cachedIceServersState: { data: RTCIceServer[] | null; expiresAt: number; version: number } = {
+  data: null,
+  expiresAt: 0,
+  version: -1,
+}
 let sharedIceServersInflight: Promise<RTCIceServer[]> | null = null
 
 export function resetIceServersCacheForTest() {
   cachedIceServersState.data = null
   cachedIceServersState.expiresAt = 0
+  cachedIceServersState.version = -1
   sharedIceServersInflight = null
 }
 </script>
@@ -404,6 +409,7 @@ import {
   createSession, destroySession, sendSignal, sendInputEvents, getRemoteClipboard,
   setSessionParams, listSessionMonitors, getIceServers, setControlMode, type ControlMode,
 } from '@/api/remotedesktop'
+import { getIceServersCacheVersion, normalizeIceServers } from '@/utils/iceServers'
 
 defineOptions({ name: 'RemoteDesktop' })
 
@@ -684,6 +690,7 @@ let lastRemoteClipboard = ''
 let lastLocalClipboard = ''
 let statsTimer: number | null = null
 let connectTimeoutTimer: number | null = null
+let candidatePollTimer: number | null = null
 
 let remoteMediaStream: MediaStream | null = null
 let lastVideoBitrateBps = 0
@@ -893,16 +900,22 @@ function tryPlayVideo(v: HTMLVideoElement | null, opts?: { fromUserAction?: bool
 }
 
 async function ensureIceServers(): Promise<RTCIceServer[]> {
-  if (cachedIceServersState.data && Date.now() < cachedIceServersState.expiresAt) {
+  const curVersion = getIceServersCacheVersion()
+  if (
+    cachedIceServersState.data &&
+    cachedIceServersState.version === curVersion &&
+    Date.now() < cachedIceServersState.expiresAt
+  ) {
     return cachedIceServersState.data
   }
   if (sharedIceServersInflight) return sharedIceServersInflight
   sharedIceServersInflight = (async () => {
     try {
       const res = await getIceServers()
-      const list = res?.ice_servers?.length ? res.ice_servers : []
+      const list = normalizeIceServers(res?.ice_servers)
       cachedIceServersState.data = list
       cachedIceServersState.expiresAt = Date.now() + 300_000
+      cachedIceServersState.version = curVersion
       return list
     } catch {
       return []
@@ -1012,14 +1025,66 @@ async function connectWebRTC() {
     peerConnection = pc
     remoteMediaStream = null
 
+    const addedRemoteCandidates = new Set<string>()
+    let clientGatheringDone = res.gathering_done === true
+
     const addRemoteCands = async (list?: RTCIceCandidateInit[]) => {
       if (!list?.length || peerConnection !== pc || mySeq !== connectSeq) return
       await Promise.allSettled(
         list.map(async (c) => {
-          if (!c?.candidate || String(c.candidate).includes(' 169.254.')) return
-          try { await pc.addIceCandidate(new RTCIceCandidate(c)) } catch { /* ignore */ }
+          const raw = String(c?.candidate || '').trim()
+          if (!raw || raw.includes(' 169.254.')) return
+          // 规范化为 W3C RTCIceCandidateInit 格式（去除旧客户端可能带入的 "a=" 前缀）
+          const normalizedCand = raw.startsWith('a=') ? raw.slice(2) : raw
+          const dedupKey = `${c?.sdpMid ?? ''}|${c?.sdpMLineIndex ?? ''}|${normalizedCand}`
+          if (addedRemoteCandidates.has(dedupKey)) return
+          addedRemoteCandidates.add(dedupKey)
+          try {
+            await pc.addIceCandidate(new RTCIceCandidate({ ...c, candidate: normalizedCand }))
+          } catch (err) {
+            console.warn('[RemoteDesktop] addIceCandidate failed', normalizedCand, err)
+          }
         }),
       )
+    }
+
+    const POLL_DELAYS_MS = [350, 500, 700, 1000, 1500, 2000, 2500]
+    let pollIdx = 0
+    const scheduleClientCandidatePoll = () => {
+      clearCandidatePoll()
+      if (
+        clientGatheringDone ||
+        connected.value ||
+        peerConnection !== pc ||
+        mySeq !== connectSeq ||
+        pollIdx >= POLL_DELAYS_MS.length
+      ) {
+        return
+      }
+      const delay = POLL_DELAYS_MS[pollIdx++]
+      candidatePollTimer = window.setTimeout(async () => {
+        candidatePollTimer = null
+        if (clientGatheringDone || connected.value || peerConnection !== pc || mySeq !== connectSeq) return
+        try {
+          const pollRes = await sendSignal(sessionId, { type: 'poll' })
+          if (peerConnection !== pc || mySeq !== connectSeq) return
+          if (!pollRes?.ok) {
+            // 兼容旧版客户端（不识别 poll 指令）：立即停止轮询
+            clientGatheringDone = true
+            return
+          }
+          if (pollRes.ice_candidates?.length) {
+            await addRemoteCands(prioritizeCandidates(pollRes.ice_candidates))
+          }
+          if (pollRes.gathering_done === true) {
+            clientGatheringDone = true
+            return
+          }
+        } catch {
+          // 单次网络抖动不终止，继续下一次退避轮询
+        }
+        scheduleClientCandidatePoll()
+      }, delay)
     }
 
     pc.ondatachannel = (event) => {
@@ -1080,7 +1145,10 @@ async function connectWebRTC() {
           return
         }
         sendSignal(sessionId, { type: 'candidate', candidate: candJson })
-          .then((sigRes) => addRemoteCands(sigRes?.ice_candidates))
+          .then((sigRes) => {
+            if (sigRes?.gathering_done === true) clientGatheringDone = true
+            return addRemoteCands(sigRes?.ice_candidates)
+          })
           .catch(() => {})
       }
     }
@@ -1097,6 +1165,7 @@ async function connectWebRTC() {
         waitingForDeviceOnline = false
         webrtcFailed.value = false
         clearConnectTimeout()
+        clearCandidatePoll()
         clearDisconnectedWatchdog()
         if (!props.silentConnectToast) {
           ElMessage.success('远程桌面已连接')
@@ -1113,6 +1182,7 @@ async function connectWebRTC() {
           }
         }, 5000)
       } else if (state === 'failed' || state === 'closed') {
+        clearCandidatePoll()
         clearDisconnectedWatchdog()
         if (!intentionalDisconnect) {
           if (props.drawerPreview && !everConnectedInSession) {
@@ -1144,6 +1214,11 @@ async function connectWebRTC() {
           : res.sdp_offer
       await pc.setRemoteDescription(new RTCSessionDescription(offerDesc))
       if (peerConnection !== pc || mySeq !== connectSeq) return
+      // 立即注入客户端初始候选，让浏览器与 createAnswer/sendSignal 并行启动 ICE 检查与 NAT 打洞
+      if (remoteCands.length > 0) {
+        await addRemoteCands(remoteCands)
+        if (peerConnection !== pc || mySeq !== connectSeq) return
+      }
       const answer = await pc.createAnswer()
       if (peerConnection !== pc || mySeq !== connectSeq) return
       // 浏览器端优先使用 a=setup:passive（DTLS Server），让原生客户端（MbedTLS 3.6）担任 DTLS Client。
@@ -1167,19 +1242,25 @@ async function connectWebRTC() {
       })
       if (peerConnection !== pc || mySeq !== connectSeq) return
       answerSent = true
-      await Promise.all([
-        addRemoteCands(remoteCands),
-        addRemoteCands(sigRes?.ice_candidates),
-      ])
+      if (sigRes?.gathering_done === true) {
+        clientGatheringDone = true
+      }
+      await addRemoteCands(sigRes?.ice_candidates)
       if (pendingCandidates.length > 0 && peerConnection === pc && mySeq === connectSeq) {
         const extra = pendingCandidates.splice(0)
         void Promise.allSettled(
           extra.map((cand) =>
             sendSignal(sessionId, { type: 'candidate', candidate: cand })
-              .then((r) => addRemoteCands(r?.ice_candidates))
+              .then((r) => {
+                if (r?.gathering_done === true) clientGatheringDone = true
+                return addRemoteCands(r?.ice_candidates)
+              })
               .catch(() => {}),
           ),
         )
+      }
+      if (!connected.value && !clientGatheringDone) {
+        scheduleClientCandidatePoll()
       }
     } else if (res.ice_candidates?.length) {
       await addRemoteCands(prioritizeCandidates(res.ice_candidates))
@@ -1190,6 +1271,14 @@ async function connectWebRTC() {
     const timeoutMs = props.drawerPreview && !inputEnabled.value ? 8000 : 15000
     connectTimeoutTimer = window.setTimeout(() => {
       if (peerConnection === pc && !connected.value) {
+        console.warn('[RemoteDesktop] WebRTC connect timeout', {
+          iceServersCount: servers.length,
+          iceConnectionState: pc.iceConnectionState,
+          iceGatheringState: pc.iceGatheringState,
+          connectionState: pc.connectionState,
+          remoteCandidatesAdded: addedRemoteCandidates.size,
+          clientGatheringDone,
+        })
         disconnect()
         webrtcFailed.value = true
         emit('webrtc-failed', '连接超时')
@@ -1240,6 +1329,7 @@ function disconnect() {
   connecting.value = false
   hasVideoFrame.value = false
   clearConnectTimeout()
+  clearCandidatePoll()
   clearDisconnectedWatchdog()
   stopStatsLoop()
   audioToggleGuard.invalidate()
@@ -1395,6 +1485,10 @@ function cancelReconnect() {
 
 function clearConnectTimeout() {
   if (connectTimeoutTimer) { clearTimeout(connectTimeoutTimer); connectTimeoutTimer = null }
+}
+
+function clearCandidatePoll() {
+  if (candidatePollTimer) { clearTimeout(candidatePollTimer); candidatePollTimer = null }
 }
 
 // ====================================================================

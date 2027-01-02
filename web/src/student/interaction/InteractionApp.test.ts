@@ -2,6 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import { hostBridge } from '../bridge'
+import { applyColorScheme } from '../theme'
 import InteractionApp from './InteractionApp.vue'
 
 describe('InteractionApp', () => {
@@ -526,5 +527,90 @@ describe('InteractionApp', () => {
     expect((wrapper.get('[data-testid="close-btn"]').element as HTMLButtonElement).disabled).toBe(false)
 
     wrapper.unmount()
+  })
+
+  it('supports light scheme, turn cue transitions, final trap, mute toggle, and emoji-free number_bomb stage', async () => {
+    applyColorScheme('light')
+    const wrapper = mount(InteractionApp)
+    try {
+      hostBridge.emitMockEvent('popup_show', {
+        generation: 10,
+        session_id: 708,
+        session_type: 'number_bomb',
+        title: '中雷回答：TCP 三次握手',
+        min_val: 1,
+        max_val: 100,
+        current_low: 48,
+        current_high: 56,
+        round_no: 2,
+        turn_no: 7,
+        current_device_id: 'dev-1',
+        current_name: '林知夏',
+        my_device_id: 'dev-1',
+        is_my_turn: true,
+        current_choices: [49, 51, 53, 55],
+        turn_timeout_sec: 12,
+        turn_remaining_ms: 3000,
+        danger_level: 'critical',
+        allow_close: false,
+        ended: false,
+      })
+      await flushPromises()
+
+      const stage = wrapper.get('[data-testid="number-bomb-stage"]')
+      expect(stage.classes()).toContain('scheme-light')
+      expect(stage.classes()).toContain('danger-critical')
+      expect(stage.text()).not.toMatch(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/u)
+      expect(wrapper.get('[data-testid="nb-turn-cue"]').text()).toContain('轮到你拆弹')
+
+      // Toggle mute button without emoji
+      const muteBtn = wrapper.get('[data-testid="nb-mute-btn"]')
+      expect(muteBtn.text()).toContain('音效已开')
+      await muteBtn.trigger('click')
+      expect(muteBtn.text()).toContain('已静音')
+
+      // Hover keycap reveals ruler aim tag
+      await wrapper.get('[data-testid="nb-choice-53"]').trigger('mouseenter')
+      expect(stage.text()).toContain('落点 53')
+      await wrapper.get('[data-testid="nb-choice-53"]').trigger('mouseleave')
+
+      // Switch to spectator turn
+      hostBridge.emitMockEvent('popup_number_bomb_update', {
+        session_id: 708,
+        round_no: 2,
+        turn_no: 8,
+        current_low: 53,
+        current_high: 53,
+        current_device_id: 'dev-2',
+        current_name: '陈思远',
+        is_my_turn: false,
+        current_choices: [53],
+        danger_level: 'final',
+        is_final_trap: true,
+        exploded: false,
+        ended: false,
+      })
+      await flushPromises()
+
+      expect(wrapper.get('[data-testid="nb-final-trap"]').text()).toContain('绝杀收口')
+      expect(wrapper.get('[data-testid="nb-watch-badge"]').text()).toContain('观战同步')
+      expect(wrapper.get('[data-testid="nb-turn-cue"]').text()).toContain('陈思远')
+
+      // Teacher ends game early
+      hostBridge.emitMockEvent('popup_number_bomb_update', {
+        session_id: 708,
+        exploded: false,
+        ended: true,
+        status: 'closed',
+        bomb: 53,
+      })
+      await flushPromises()
+
+      expect(wrapper.get('[data-testid="nb-closed-card"]').text()).toContain('53')
+      expect((wrapper.get('[data-testid="close-btn"]').element as HTMLButtonElement).disabled).toBe(false)
+    } finally {
+      wrapper.unmount()
+      applyColorScheme('dark')
+    }
   })
 })

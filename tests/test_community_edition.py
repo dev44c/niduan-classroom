@@ -140,9 +140,25 @@ class TestCommunityServerNoLicenseBoot(unittest.TestCase):
                         "/api/class-session/active",
                         "/api/class-session/list",
                         "/api/system/server-info",
+                        "/api/system/remote-desktop/turn/detect",
+                        "/api/remote-desktop/ice-servers",
+                        "/api/devices/screenwatch/cached-frames?device_ids=DEV-CE-1",
                     ):
                         r = client.get(path, headers=headers)
                         self.assertEqual(r.status_code, 200, f"{path} -> {r.status_code} {r.text}")
+
+                    # TURN setup/detect endpoints must reject unauthenticated requests
+                    r_turn_unauth = client.get("/api/system/remote-desktop/turn/detect")
+                    self.assertEqual(r_turn_unauth.status_code, 401, r_turn_unauth.text)
+
+                    # TURN test accepts empty list cleanly
+                    r_turn_test = client.post(
+                        "/api/system/remote-desktop/turn/test",
+                        json={"ice_servers": []},
+                        headers=headers,
+                    )
+                    self.assertEqual(r_turn_test.status_code, 200, r_turn_test.text)
+                    self.assertTrue(r_turn_test.json().get("ok"), r_turn_test.text)
 
                     # Commercial schedule routes must not exist in CE
                     registered_paths = {getattr(rt, "path", "") for rt in app.routes}
@@ -204,6 +220,8 @@ class TestCommunityServerNoLicenseBoot(unittest.TestCase):
                     self.assertEqual(r_sb_pwd.status_code, 403, r_sb_pwd.text)
                     r_webrtc_pwd = client.get("/api/screenbroadcast/webrtc/status", headers=h2)
                     self.assertEqual(r_webrtc_pwd.status_code, 403, r_webrtc_pwd.text)
+                    r_turn_pwd = client.get("/api/system/remote-desktop/turn/detect", headers=h2)
+                    self.assertEqual(r_turn_pwd.status_code, 403, r_turn_pwd.text)
             finally:
                 server_config.CONFIG_PATH = old_cfg_path
                 server_config._config = None

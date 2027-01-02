@@ -219,7 +219,7 @@ describe('DeviceCommandPanel read-only WebRTC drawer preview', () => {
     wrappers.push(w1)
     await flushPromises()
     expect(w1.find('.mock-rd').exists()).toBe(false)
-    expect(w1.find('img.dcp-screen-img').exists()).toBe(true)
+    expect(w1.find('.dcp-screen-img img').exists()).toBe(true)
     expect(w1.findAll('button.dcp-mode-btn')).toHaveLength(0)
 
     authHasRd = true
@@ -233,7 +233,7 @@ describe('DeviceCommandPanel read-only WebRTC drawer preview', () => {
     await w2.find('.mock-rd').trigger('click') // 初始 view_only 失败
     await nextTick()
     expect(w2.emitted('webrtc-fallback')?.[0]).toEqual([true])
-    expect(w2.find('img.dcp-screen-img').exists()).toBe(true)
+    expect(w2.find('.dcp-screen-img img').exists()).toBe(true)
     // 初始失败静默退回：不弹窗、不展示重试条，但仍保留三态控制按钮
     expect(ElMessage.warning).not.toHaveBeenCalled()
     expect(w2.find('.dcp-retry-bar').exists()).toBe(false)
@@ -249,7 +249,7 @@ describe('DeviceCommandPanel read-only WebRTC drawer preview', () => {
 
     await w2.find('.mock-rd').trigger('click') // 控制连接再次失败
     await nextTick()
-    expect(w2.find('img.dcp-screen-img').exists()).toBe(true)
+    expect(w2.find('.dcp-screen-img img').exists()).toBe(true)
     expect(ElMessage.warning).toHaveBeenCalledTimes(1)
     const retryBar = w2.find('.dcp-retry-bar')
     expect(retryBar.exists()).toBe(true)

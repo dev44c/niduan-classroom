@@ -149,8 +149,41 @@ class CreateSessionRequest(BaseModel):
     monitor_index: Optional[int] = None
 
 
+def _normalize_ice_servers(raw: list) -> list:
+    """规范化 STUN/TURN 列表：去除首尾空白并省略空的 username/credential，避免 stun 项携带空凭据字段。"""
+    out = []
+    for item in raw or []:
+        if isinstance(item, str):
+            u = item.strip()
+            if u:
+                out.append({"urls": u})
+            continue
+        if not isinstance(item, dict):
+            continue
+        raw_urls = item.get("urls")
+        if isinstance(raw_urls, str):
+            urls = raw_urls.strip()
+            if not urls:
+                continue
+        elif isinstance(raw_urls, list):
+            urls = [str(u).strip() for u in raw_urls if str(u).strip()]
+            if not urls:
+                continue
+        else:
+            continue
+        entry: dict = {"urls": urls}
+        username = str(item.get("username") or "").strip()
+        credential = str(item.get("credential") or "").strip()
+        if username:
+            entry["username"] = username
+        if credential:
+            entry["credential"] = credential
+        out.append(entry)
+    return out
+
+
 class SignalRequest(BaseModel):
-    type: str  # "answer" | "candidate"
+    type: str  # "answer" | "candidate" | "poll"
     sdp: Optional[str] = None
     candidate: Optional[dict] = None
     candidates: Optional[list] = None
@@ -224,9 +257,10 @@ async def create_session(
         if v is not None:
             start_data[k] = v
 
+    ice_servers: list = []
     if req.method == "webrtc":
         rd = getattr(get_config(), "remote_desktop", None)
-        ice_servers = list(getattr(rd, "ice_servers", []) or []) if rd else []
+        ice_servers = _normalize_ice_servers(list(getattr(rd, "ice_servers", []) or []) if rd else [])
         if ice_servers:
             start_data["ice_servers"] = ice_servers
 
@@ -260,6 +294,16 @@ async def create_session(
         session.ice_candidates = result.get("ice_candidates", [])
         resp["sdp_offer"] = session.sdp_offer
         resp["ice_candidates"] = session.ice_candidates
+        if "gathering_done" in result:
+            resp["gathering_done"] = bool(result["gathering_done"])
+        logger.info(
+            "WebRTC session %s created (device=%s, ice_servers=%d, candidates=%d, gathering_done=%s)",
+            session_id,
+            req.device_id,
+            len(ice_servers),
+            len(session.ice_candidates),
+            result.get("gathering_done"),
+        )
 
     return resp
 
@@ -302,6 +346,8 @@ async def send_signal(
     resp: dict = {"ok": bool(result.get("ok", True))}
     if result.get("ice_candidates"):
         resp["ice_candidates"] = result["ice_candidates"]
+    if "gathering_done" in result:
+        resp["gathering_done"] = bool(result["gathering_done"])
     return resp
 
 
@@ -498,11 +544,11 @@ async def list_session_monitors(
 
 @router.get("/ice-servers")
 async def get_ice_servers(current_user: dict = Depends(require_user_feature("remotedesktop"))):
-    """返回服务端配置的 ICE 服务器(STUN/TURN);为空时前端回退公网 STUN。"""
+    """返回服务端配置的 ICE 服务器(STUN/TURN)。"""
     from ..config import get_config
     cfg = get_config()
     rd = getattr(cfg, "remote_desktop", None)
-    servers = list(getattr(rd, "ice_servers", []) or []) if rd else []
+    servers = _normalize_ice_servers(list(getattr(rd, "ice_servers", []) or []) if rd else [])
     return {"ok": True, "ice_servers": servers}
 
 

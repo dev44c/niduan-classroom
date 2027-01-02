@@ -1080,11 +1080,122 @@ async def set_remote_desktop_settings(payload: dict, request: Request,
         servers = payload["ice_servers"]
         if not isinstance(servers, list) or not all(isinstance(x, dict) and x.get("urls") for x in servers):
             raise HTTPException(status_code=400, detail="ice_servers 必须为 [{urls, username?, credential?}] 数组")
-        rd.ice_servers = servers
+        cleaned = []
+        for x in servers:
+            raw_urls = x.get("urls")
+            if isinstance(raw_urls, str):
+                urls = raw_urls.strip()
+                if not urls:
+                    raise HTTPException(status_code=400, detail="ice_servers 中存在空的 urls")
+            elif isinstance(raw_urls, list):
+                urls = [str(u).strip() for u in raw_urls if str(u).strip()]
+                if not urls:
+                    raise HTTPException(status_code=400, detail="ice_servers 中存在空的 urls")
+            else:
+                raise HTTPException(status_code=400, detail="ice_servers.urls 必须为字符串或字符串数组")
+            entry = {"urls": urls}
+            u = str(x.get("username") or "").strip()
+            c = str(x.get("credential") or "").strip()
+            if u:
+                entry["username"] = u
+            if c:
+                entry["credential"] = c
+            cleaned.append(entry)
+        rd.ice_servers = cleaned
     save_config(config)
     write_audit(action="system.remote_desktop_update", result="success", request=request,
                 current_user=current_user, detail=f"ice_servers count={len(rd.ice_servers)}")
     return {"ok": True, "ice_servers": list(rd.ice_servers or [])}
+
+
+_turn_setup_async_lock = asyncio.Lock()
+
+
+def _request_host_hint(request: Request) -> str:
+    raw = request.headers.get("x-forwarded-host") or request.headers.get("host") or ""
+    return raw.split(",", 1)[0].strip()
+
+
+@router.get("/remote-desktop/turn/detect")
+async def detect_remote_desktop_turn(request: Request, _admin: dict = Depends(_require_admin)):
+    """探测服务器操作系统、原生/Docker 权限、已有 TURN 状态并推荐部署模式。"""
+    from ..turn_setup import build_manual_guide, detect_turn_environment
+
+    existing = list(getattr(get_config().remote_desktop, "ice_servers", []) or [])
+    host_hint = _request_host_hint(request)
+    env = await asyncio.to_thread(detect_turn_environment, host_hint, existing)
+    guide = build_manual_guide(env)
+    return {"ok": True, "env": env, "manual_guide": guide}
+
+
+@router.post("/remote-desktop/turn/setup")
+async def setup_remote_desktop_turn(
+    payload: dict,
+    request: Request,
+    current_user: dict = Depends(_require_admin),
+):
+    """一键自动部署并测试 TURN（原生 systemd coturn 或 Docker --network=host），无权限时返回针对性手动指引。"""
+    from ..turn_setup import run_turn_setup
+
+    if not isinstance(payload, dict):
+        raise HTTPException(status_code=400, detail="请求体必须为 JSON 对象")
+
+    if _turn_setup_async_lock.locked():
+        return {
+            "ok": False,
+            "status": "busy",
+            "message": "另一个 TURN 自动配置任务正在执行，请稍后再试",
+            "steps": [],
+            "saved_to_config": False,
+        }
+
+    host_hint = _request_host_hint(request)
+    async with _turn_setup_async_lock:
+        result = await asyncio.to_thread(run_turn_setup, payload, host_hint)
+
+    if result.get("status") == "invalid_params":
+        raise HTTPException(status_code=400, detail=result.get("message", "参数无效"))
+
+    saved_to_config = False
+    if result.get("ok") and result.get("apply_to_config") and result.get("ice_servers"):
+        config = get_config()
+        config.remote_desktop.ice_servers = list(result["ice_servers"])
+        save_config(config)
+        saved_to_config = True
+
+    await run_db(
+        write_audit,
+        action="system.remote_desktop_turn_setup",
+        result=str(result.get("status") or ("success" if result.get("ok") else "failed")),
+        request=request,
+        current_user=current_user,
+        detail=f"mode={result.get('mode', '')} saved={saved_to_config}",
+    )
+    result["saved_to_config"] = saved_to_config
+    return result
+
+
+@router.post("/remote-desktop/turn/test")
+async def test_remote_desktop_turn(
+    payload: dict = Body(default={}),
+    _admin: dict = Depends(_require_admin),
+):
+    """对指定的或当前配置的 STUN/TURN 服务器执行真实 UDP STUN Binding / TURN Allocate 连通性与鉴权检测。"""
+    from ..turn_setup import test_ice_servers_list
+
+    body = payload if isinstance(payload, dict) else {}
+    if "ice_servers" in body:
+        servers = body["ice_servers"]
+        if not isinstance(servers, list):
+            raise HTTPException(status_code=400, detail="ice_servers 必须为数组")
+    else:
+        servers = list(getattr(get_config().remote_desktop, "ice_servers", []) or [])
+    if len(servers) > 16:
+        raise HTTPException(status_code=400, detail="单次最多测试 16 条 ICE 服务器")
+    try:
+        return await asyncio.to_thread(test_ice_servers_list, servers)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 # ── 配置编辑器：认证策略段（实时生效；不含密钥/身份）──

@@ -614,8 +614,11 @@ async def stop_screenwatch_stream(
 
 
 @router.get("/screenwatch/cached-frames", dependencies=[Depends(require_feature("screenwatch"))])
-async def get_cached_frames(current_user: dict = Depends(require_password_changed)):
-    """返回所有缓存的最新帧（页面刷新/初始加载时恢复用；教师仅本班设备）。"""
+async def get_cached_frames(
+    current_user: dict = Depends(require_password_changed),
+    device_ids: Optional[str] = None,
+):
+    """返回缓存的最新帧（页面刷新/初始加载时恢复用；教师仅本班设备，可选 device_ids 逗号过滤）。"""
     # 在事件循环上原子快照缓存（dict.items() 期间不能让 WS 帧处理器并发改动），
     # 再把可能上百张 JPEG 的 base64 编码（纯 CPU）卸到线程池。
     items = list(get_screenwatch_frame_cache().items())
@@ -623,6 +626,9 @@ async def get_cached_frames(current_user: dict = Depends(require_password_change
     if visible is not None:
         allowed = set(visible)
         items = [(did, frame) for did, frame in items if did in allowed]
+    if isinstance(device_ids, str) and device_ids.strip():
+        requested = set(_sanitize_device_ids(device_ids.split(",")))
+        items = [(did, frame) for did, frame in items if did in requested]
 
     def _encode():
         out = {}

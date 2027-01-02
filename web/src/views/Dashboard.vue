@@ -1248,10 +1248,13 @@ const DETAIL_HD_STREAM_PARAMS = { fps: 3, max_width: 1280, max_height: 720, qual
 const visibleIds = ref<Set<string>>(new Set())
 let frameObserver: IntersectionObserver | null = null
 let reconcileTimer: ReturnType<typeof setTimeout> | null = null
+// keep-alive 激活态守卫：切离仪表盘（如进入屏幕监看页）后屏蔽后台 watch/WS 回调，避免误停或覆写其它页推流
+let dashboardActive = true
 
 // 把当前应推流集合与实际推流集合对齐：起新增、停移除。
 // 聚焦看大屏时由聚焦逻辑接管，这里直接跳过；表格视图无缩略图则全停。
 function reconcileVisibleStreaming() {
+  if (!dashboardActive) return
   if (detailDrawer.visible) return // 聚焦模式：由 openDeviceDetail/closeDeviceDetail 管控
   if (viewMode.value !== 'grid') {
     if (screenwatchStore.streamingDeviceIds.length) {
@@ -1277,6 +1280,7 @@ function scheduleReconcile(delay = 300) {
 
 // (重新)观察当前所有设备卡片。设备列表变化导致 DOM 增删时需重挂。
 function setupFrameObserver() {
+  if (!dashboardActive) return
   if (typeof IntersectionObserver === 'undefined') {
     // 不支持则退化为“全部在线即可见”
     visibleIds.value = new Set(devicesStore.devices.filter(d => d.online).map(d => d.id))
@@ -1284,6 +1288,7 @@ function setupFrameObserver() {
   }
   if (!frameObserver) {
     frameObserver = new IntersectionObserver((entries) => {
+      if (!dashboardActive) return
       const next = new Set(visibleIds.value)
       for (const e of entries) {
         const id = (e.target as HTMLElement).dataset.deviceId
@@ -1302,6 +1307,7 @@ function setupFrameObserver() {
 }
 
 async function startDashboardStreaming() {
+  if (!dashboardActive) return
   screenwatchStore.streamFps = DASHBOARD_STREAM_PARAMS.fps
   screenwatchStore.streamWidth = DASHBOARD_STREAM_PARAMS.max_width
   screenwatchStore.streamHeight = DASHBOARD_STREAM_PARAMS.max_height
@@ -1309,7 +1315,9 @@ async function startDashboardStreaming() {
 
   // 先恢复上次缓存帧，再挂观察器并按可见性开流
   await screenwatchStore.loadCachedFrames()
+  if (!dashboardActive) return
   await nextTick()
+  if (!dashboardActive) return
   setupFrameObserver()
   scheduleReconcile(0)
 }
@@ -1318,7 +1326,9 @@ async function startDashboardStreaming() {
 watch(
   () => devicesStore.devices.map(d => `${d.id}:${d.online}`).join(','),
   () => {
+    if (!dashboardActive) return
     nextTick(() => {
+      if (!dashboardActive) return
       setupFrameObserver()
       scheduleReconcile()
     })
@@ -1327,7 +1337,9 @@ watch(
 
 // 网格/表格切换：表格无缩略图，切走即全停；切回网格重挂观察器
 watch(viewMode, () => {
+  if (!dashboardActive) return
   nextTick(() => {
+    if (!dashboardActive) return
     setupFrameObserver()
     scheduleReconcile(0)
   })
@@ -2255,7 +2267,7 @@ onMounted(async () => {
     }
 
     const reconnected = nowOnline && (!wasOnline || epochChanged)
-    if (reconnected) {
+    if (dashboardActive && reconnected) {
       if (detailDrawer.visible && detailDrawer.deviceId === id && !detailUsingWebRtc.value) {
         void screenwatchStore.streamSpecific([id], DETAIL_HD_STREAM_PARAMS)
       } else if (!detailDrawer.visible && viewMode.value === 'grid' && screenwatchStore.streamingDeviceIds.includes(id)) {
@@ -2290,6 +2302,7 @@ onMounted(async () => {
 })
 
 onBeforeUnmount(() => {
+  dashboardActive = false
   boxSelection.cleanup()
   if (resizeHandler) window.removeEventListener('resize', resizeHandler)
   if (reconcileTimer) { clearTimeout(reconcileTimer); reconcileTimer = null }
@@ -2302,10 +2315,12 @@ onBeforeUnmount(() => {
 
 // keep-alive 生命周期：切到其他标签时暂停推流，切回时恢复
 onActivated(async () => {
+  dashboardActive = true
   await startDashboardStreaming()
 })
 
 onDeactivated(() => {
+  dashboardActive = false
   if (reconcileTimer) { clearTimeout(reconcileTimer); reconcileTimer = null }
   if (frameObserver) { frameObserver.disconnect(); frameObserver = null }
   screenwatchStore.stopStreaming()

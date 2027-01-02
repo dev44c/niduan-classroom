@@ -97,11 +97,14 @@ export function stopStream(req: StopStreamRequest): Promise<StopStreamResponse> 
   return api.post('/devices/screenwatch/stop', req, { skipErrorToast: true })
 }
 
-export function getCachedFrames(): Promise<CachedFramesResponse> {
-  return api.get('/devices/screenwatch/cached-frames')
+export function getCachedFrames(deviceIds?: string[]): Promise<CachedFramesResponse> {
+  const params = deviceIds && deviceIds.length > 0
+    ? { device_ids: deviceIds.join(',') }
+    : undefined
+  return api.get('/devices/screenwatch/cached-frames', { params })
 }
 
-export function requestHires(req: HiresRequest): Promise<any> {
+export function requestHires(req: HiresRequest): Promise<ScreenWatchResultItem> {
   return api.post('/devices/screenwatch/hires', req, { skipErrorToast: true })
 }
 

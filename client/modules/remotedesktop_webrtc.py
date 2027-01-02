@@ -274,6 +274,7 @@ class RemoteDesktopWebRTCModule(ControlModeMixin, BaseClientModule):
         self._hw_encode = "auto"
         self._use_native_capture = True
         self._native_cfg = None
+        self._ice_servers_cfg = None
         self._init_control_mode()
 
     def configure(self, config, native_cfg=None):
@@ -345,6 +346,7 @@ class RemoteDesktopWebRTCModule(ControlModeMixin, BaseClientModule):
             self._screen_height = max(120, int(data["max_height"]))
         from ._screen_capture import normalize_monitor_index
         self._monitor_index = normalize_monitor_index(data.get("monitor_index"))
+        self._ice_servers_cfg = data.get("ice_servers")
 
         # 始终清理旧 session（不管 _session_id 是否有值）
         self._cleanup()
@@ -387,11 +389,34 @@ class RemoteDesktopWebRTCModule(ControlModeMixin, BaseClientModule):
         config = None
         try:
             from aiortc import RTCConfiguration, RTCIceServer
-            config = RTCConfiguration(iceServers=[
-                RTCIceServer(urls=["stun:stun.l.google.com:19302"]),
-            ])
-        except Exception:
-            pass
+            ice_list = []
+            raw_servers = self._ice_servers_cfg if isinstance(self._ice_servers_cfg, list) else []
+            for item in raw_servers:
+                if isinstance(item, str) and item.strip():
+                    ice_list.append(RTCIceServer(urls=[item.strip()]))
+                elif isinstance(item, dict):
+                    raw_urls = item.get("urls") or item.get("url")
+                    if isinstance(raw_urls, str):
+                        urls = [raw_urls.strip()] if raw_urls.strip() else []
+                    elif isinstance(raw_urls, list):
+                        urls = [str(u).strip() for u in raw_urls if str(u).strip()]
+                    else:
+                        urls = []
+                    if not urls:
+                        continue
+                    kwargs = {"urls": urls}
+                    username = str(item.get("username") or "").strip()
+                    credential = str(item.get("credential") or "").strip()
+                    if username:
+                        kwargs["username"] = username
+                    if credential:
+                        kwargs["credential"] = credential
+                    ice_list.append(RTCIceServer(**kwargs))
+            if not ice_list:
+                ice_list = [RTCIceServer(urls=["stun:stun.l.google.com:19302"])]
+            config = RTCConfiguration(iceServers=ice_list)
+        except Exception as exc:
+            logger.warning("Failed to build aiortc RTCConfiguration: %s", exc)
 
         pc = RTCPeerConnection(configuration=config) if config else RTCPeerConnection()
         self._pc = pc
@@ -553,6 +578,7 @@ class RemoteDesktopWebRTCModule(ControlModeMixin, BaseClientModule):
             "sdp": pc.localDescription.sdp,
         }
         result["ice_candidates"] = gathered_candidates
+        result["gathering_done"] = True
         ready.set()
 
         # 保持事件循环运行（aiortc 内部任务需要）
@@ -590,13 +616,24 @@ class RemoteDesktopWebRTCModule(ControlModeMixin, BaseClientModule):
         signal_type = data.get("type", "")
 
         try:
+            if signal_type == "poll":
+                return {"ok": True, "gathering_done": True}
+
             if signal_type == "answer":
                 sdp = data.get("sdp", "")
                 future = asyncio.run_coroutine_threadsafe(
                     self._set_remote_description(sdp), self._loop
                 )
                 future.result(timeout=5)
-                return {"ok": True}
+                extra_candidates = data.get("candidates")
+                if isinstance(extra_candidates, list):
+                    for cand in extra_candidates:
+                        if isinstance(cand, dict) and cand.get("candidate"):
+                            cfut = asyncio.run_coroutine_threadsafe(
+                                self._add_ice_candidate(cand), self._loop
+                            )
+                            cfut.result(timeout=5)
+                return {"ok": True, "gathering_done": True}
 
             elif signal_type == "candidate":
                 candidate = data.get("candidate")
@@ -605,7 +642,7 @@ class RemoteDesktopWebRTCModule(ControlModeMixin, BaseClientModule):
                         self._add_ice_candidate(candidate), self._loop
                     )
                     future.result(timeout=5)
-                return {"ok": True}
+                return {"ok": True, "gathering_done": True}
 
         except Exception as exc:
             return {"ok": False, "error": str(exc)}

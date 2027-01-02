@@ -80,9 +80,38 @@
 
     <!-- 远程桌面 STUN/TURN -->
     <el-card shadow="never" class="cfg-group">
-      <template #header><span>远程桌面 STUN/TURN (remote_desktop.ice_servers)</span></template>
+      <template #header>
+        <div class="ice-card-header">
+          <span>远程桌面 STUN/TURN (remote_desktop.ice_servers)</span>
+          <div class="ice-header-actions">
+            <el-button
+              size="small"
+              plain
+              :loading="iceTesting"
+              :disabled="remoteDesktopLoading"
+              @click="testRemoteDesktopIce"
+            >
+              测试连通性
+            </el-button>
+            <el-button
+              size="small"
+              type="primary"
+              plain
+              :disabled="remoteDesktopLoading"
+              @click="turnDialogVisible = true"
+            >
+              自动配置 TURN
+            </el-button>
+          </div>
+        </div>
+      </template>
       <el-skeleton v-if="remoteDesktopLoading" :rows="3" animated />
       <template v-else>
+        <div class="ice-helper-tip">
+          跨网段 / 跨公网 IP 远程桌面需要配置 UDP TURN 中继（原生学生端仅支持 UDP TURN，如
+          <code>turn:公网IP:3478</code>）。点击「自动配置 TURN」可检测服务器权限并自动选择原生 coturn 或 Docker
+          部署，无权限时自动生成手动命令与防火墙指引。
+        </div>
         <div v-for="(row, idx) in remoteDesktopForm.ice_servers" :key="idx" class="ice-row">
           <el-input v-model="row.urls" placeholder="urls，如 turn:example.com:3478" style="flex: 2" />
           <el-input v-model="row.username" placeholder="username（可选）" style="flex: 1" />
@@ -93,8 +122,51 @@
         <div style="margin-top: 12px">
           <el-button type="primary" :loading="remoteDesktopSaving" @click="saveRemoteDesktop">保存</el-button>
         </div>
+
+        <div v-if="iceTestResult" class="ice-test-panel">
+          <el-alert
+            :type="iceTestResult.has_working_turn ? 'success' : 'warning'"
+            :title="
+              iceTestResult.has_working_turn
+                ? '已检测到可用的 UDP TURN 中继服务'
+                : iceTestResult.has_working_stun
+                  ? '仅 STUN 可达，尚未检测到可用 UDP TURN 中继（跨公网 / 严格 NAT 场景可能建连失败）'
+                  : '未检测到可用的 STUN 或 UDP TURN 服务'
+            "
+            :closable="true"
+            show-icon
+            @close="iceTestResult = null"
+          />
+          <div v-if="iceTestResult.results.length" class="ice-test-list">
+            <div v-for="(item, idx) in iceTestResult.results" :key="idx" class="ice-test-item">
+              <div class="ice-test-item-head">
+                <el-tag size="small" :type="item.ok ? 'success' : 'danger'">
+                  {{ item.ok ? '通过' : '失败' }}
+                </el-tag>
+                <el-tag size="small" effect="plain">{{ item.kind.toUpperCase() }}</el-tag>
+                <span class="ice-test-url">{{ item.urls }}</span>
+                <span v-if="item.rtt_ms !== undefined" class="ice-test-rtt">{{ item.rtt_ms }} ms</span>
+              </div>
+              <div v-if="item.relayed_address" class="ice-test-detail">
+                分配中继地址：{{ item.relayed_address }}
+                <template v-if="item.mapped_address">（反射地址：{{ item.mapped_address }}）</template>
+              </div>
+              <div v-else-if="item.mapped_address" class="ice-test-detail">
+                反射地址：{{ item.mapped_address }}
+              </div>
+              <div v-if="item.warnings?.length" class="ice-test-warn">
+                警告：{{ item.warnings.join('；') }}
+              </div>
+              <div v-if="item.error" class="ice-test-err">
+                {{ item.error }}
+              </div>
+            </div>
+          </div>
+        </div>
       </template>
     </el-card>
+
+    <TurnAutoSetupDialog v-model="turnDialogVisible" @applied="onTurnApplied" />
   </div>
 </template>
 
@@ -109,7 +181,12 @@ import {
   setScreenwatchCfg,
   getRemoteDesktopCfg,
   setRemoteDesktopCfg,
+  testRemoteDesktopTurn,
+  type IceServerEntry,
+  type TurnTestResponse,
 } from '@/api/system'
+import { invalidateIceServersCache } from '@/utils/iceServers'
+import TurnAutoSetupDialog from './TurnAutoSetupDialog.vue'
 
 function errMsg(e: any, fallback: string): string {
   return e?.response?.data?.detail || e?.message || fallback
@@ -230,6 +307,9 @@ interface IceRow {
 
 const remoteDesktopLoading = ref(false)
 const remoteDesktopSaving = ref(false)
+const iceTesting = ref(false)
+const turnDialogVisible = ref(false)
+const iceTestResult = ref<TurnTestResponse | null>(null)
 const remoteDesktopForm = reactive<{ ice_servers: IceRow[] }>({ ice_servers: [] })
 
 async function loadRemoteDesktop() {
@@ -256,13 +336,26 @@ function removeIceRow(idx: number) {
   remoteDesktopForm.ice_servers.splice(idx, 1)
 }
 
+function collectIceServersPayload(): IceServerEntry[] {
+  return remoteDesktopForm.ice_servers
+    .map((s) => {
+      const urls = s.urls.trim()
+      const username = s.username.trim()
+      const credential = s.credential.trim()
+      const entry: IceServerEntry = { urls }
+      if (username) entry.username = username
+      if (credential) entry.credential = credential
+      return entry
+    })
+    .filter((s) => s.urls)
+}
+
 async function saveRemoteDesktop() {
   remoteDesktopSaving.value = true
   try {
-    const servers = remoteDesktopForm.ice_servers
-      .map((s) => ({ urls: s.urls.trim(), username: s.username.trim(), credential: s.credential.trim() }))
-      .filter((s) => s.urls)
+    const servers = collectIceServersPayload()
     const r = await setRemoteDesktopCfg({ ice_servers: servers })
+    invalidateIceServersCache()
     remoteDesktopForm.ice_servers = (r.ice_servers || []).map((s) => ({
       urls: s.urls || '',
       username: s.username || '',
@@ -273,6 +366,38 @@ async function saveRemoteDesktop() {
     ElMessage.error(errMsg(e, '保存失败'))
   } finally {
     remoteDesktopSaving.value = false
+  }
+}
+
+async function testRemoteDesktopIce() {
+  const servers = collectIceServersPayload()
+  if (!servers.length) {
+    ElMessage.warning('请先添加至少一条 STUN 或 TURN 服务器地址')
+    return
+  }
+  iceTesting.value = true
+  iceTestResult.value = null
+  try {
+    iceTestResult.value = await testRemoteDesktopTurn({ ice_servers: servers })
+  } catch (e: any) {
+    ElMessage.error(errMsg(e, '连通性测试失败'))
+  } finally {
+    iceTesting.value = false
+  }
+}
+
+function onTurnApplied(servers: IceServerEntry[], saved: boolean) {
+  remoteDesktopForm.ice_servers = (servers || []).map((s) => ({
+    urls: s.urls || '',
+    username: s.username || '',
+    credential: s.credential || '',
+  }))
+  invalidateIceServersCache()
+  iceTestResult.value = null
+  if (saved) {
+    ElMessage.success('TURN 已自动部署并写入服务器配置')
+  } else {
+    ElMessage.info('已将 STUN/TURN 填入配置列表，完成手动部署后请点击“保存”并测试连通性')
   }
 }
 
@@ -310,5 +435,97 @@ onMounted(() => {
   align-items: center;
   gap: 8px;
   margin-bottom: 8px;
+}
+
+.ice-card-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.ice-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.ice-helper-tip {
+  margin-bottom: 12px;
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--el-text-color-secondary);
+}
+
+.ice-helper-tip code {
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: var(--el-fill-color-light);
+  color: var(--el-text-color-primary);
+}
+
+.ice-test-panel {
+  margin-top: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.ice-test-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  border: 1px solid var(--el-border-color-lighter);
+  border-radius: 8px;
+  padding: 10px 12px;
+  background: var(--el-fill-color-lighter);
+}
+
+.ice-test-item {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding-bottom: 8px;
+  border-bottom: 1px dashed var(--el-border-color-lighter);
+}
+
+.ice-test-item:last-child {
+  padding-bottom: 0;
+  border-bottom: none;
+}
+
+.ice-test-item-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.ice-test-url {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 12px;
+  color: var(--el-text-color-primary);
+}
+
+.ice-test-rtt {
+  font-size: 12px;
+  color: var(--el-text-color-secondary);
+}
+
+.ice-test-detail {
+  font-size: 12px;
+  color: var(--el-text-color-secondary);
+}
+
+.ice-test-warn {
+  font-size: 12px;
+  color: var(--el-color-warning);
+}
+
+.ice-test-err {
+  font-size: 12px;
+  color: var(--el-color-danger);
+  word-break: break-word;
 }
 </style>

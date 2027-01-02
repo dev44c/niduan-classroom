@@ -384,6 +384,151 @@ export async function setRemoteDesktopCfg(data: Record<string, unknown>): Promis
   return api.post('/system/remote-desktop', data)
 }
 
+export interface TurnNativeEnv {
+  supported: boolean
+  available: boolean
+  installed: boolean
+  running: boolean
+  reason: string
+}
+
+export interface TurnDockerEnv {
+  installed: boolean
+  available: boolean
+  via_sudo: boolean
+  running: boolean
+  container_name: string
+  reason: string
+}
+
+export interface TurnFirewallEnv {
+  backend: string
+  active: boolean
+  can_configure: boolean
+  detail: string
+}
+
+export interface TurnEnvInfo {
+  platform: string
+  distro_id: string
+  distro_like: string
+  distro_name: string
+  pkg_manager: string
+  has_systemd: boolean
+  is_root: boolean
+  has_passwordless_sudo: boolean
+  can_auto_setup: boolean
+  recommended_mode: 'native' | 'docker' | 'manual'
+  recommend_reason: string
+  local_ip: string
+  suggested_public_host: string
+  native: TurnNativeEnv
+  docker: TurnDockerEnv
+  firewall: TurnFirewallEnv
+}
+
+export interface TurnCloudRule {
+  direction: string
+  protocol: string
+  port: string
+  source: string
+  purpose: string
+}
+
+export interface TurnManualGuide {
+  reason: string
+  native_label: string
+  native_commands: string
+  docker_commands: string
+  firewall_ufw: string
+  firewall_firewalld: string
+  cloud_firewall_rules: TurnCloudRule[]
+  notes: string[]
+}
+
+export interface TurnDetectResponse {
+  ok: boolean
+  env: TurnEnvInfo
+  manual_guide: TurnManualGuide
+}
+
+export interface TurnSetupPayload {
+  mode: 'auto' | 'native' | 'docker'
+  public_host: string
+  local_ip?: string
+  port: number
+  min_port: number
+  max_port: number
+  username: string
+  password: string
+  realm: string
+  configure_firewall: boolean
+  apply_to_config: boolean
+}
+
+export interface TurnSetupStep {
+  name: string
+  title: string
+  status: 'ok' | 'warn' | 'skipped' | 'error'
+  detail: string
+}
+
+export interface TurnProtocolProbeResult {
+  ok: boolean
+  rtt_ms?: number
+  relayed_address?: string
+  mapped_address?: string
+  realm?: string
+  warnings?: string[]
+  error?: string
+  local_ok?: boolean
+  local_relayed_address?: string
+}
+
+export interface TurnSetupResponse {
+  ok: boolean
+  status: 'configured' | 'permission_required' | 'unsupported' | 'test_failed' | 'error' | 'busy' | 'invalid_params'
+  mode?: 'native' | 'docker' | 'manual'
+  message: string
+  saved_to_config?: boolean
+  apply_to_config?: boolean
+  env?: TurnEnvInfo
+  steps?: TurnSetupStep[]
+  test_result?: {
+    local_stun?: TurnProtocolProbeResult
+    local_turn?: TurnProtocolProbeResult
+    public_turn?: TurnProtocolProbeResult
+  }
+  ice_servers?: IceServerEntry[]
+  generated_ice_servers?: IceServerEntry[]
+  manual_guide?: TurnManualGuide
+}
+
+export interface TurnTestItem extends TurnProtocolProbeResult {
+  urls: string
+  kind: 'turn' | 'stun' | 'unknown'
+  transport?: string
+}
+
+export interface TurnTestResponse {
+  ok: boolean
+  has_working_turn: boolean
+  has_working_stun: boolean
+  results: TurnTestItem[]
+}
+
+export async function detectRemoteDesktopTurn(): Promise<TurnDetectResponse> {
+  return api.get('/system/remote-desktop/turn/detect', { skipErrorToast: true })
+}
+
+export async function setupRemoteDesktopTurn(data: TurnSetupPayload): Promise<TurnSetupResponse> {
+  return api.post('/system/remote-desktop/turn/setup', data, { timeout: 360000, skipErrorToast: true })
+}
+
+export async function testRemoteDesktopTurn(data?: { ice_servers?: IceServerEntry[] }): Promise<TurnTestResponse> {
+  return api.post('/system/remote-desktop/turn/test', data ?? {}, { timeout: 30000, skipErrorToast: true })
+}
+
 export interface AuthPolicyCfgResponse {
   ok: boolean
   token_expire_hours: number

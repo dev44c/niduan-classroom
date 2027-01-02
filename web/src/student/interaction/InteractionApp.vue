@@ -31,7 +31,7 @@
       </header>
 
       <!-- Scrollable Body -->
-      <main class="popup-body">
+      <main class="popup-body" :class="{ 'is-number-bomb': session.session_type === 'number_bomb' }">
         <!-- 1. Rollcall -->
         <section v-if="session.session_type === 'rollcall'" class="center-card" data-testid="rollcall-view">
           <div class="hero-icon rollcall-icon" aria-hidden="true">✋</div>
@@ -615,8 +615,10 @@ function boundsForSession(s: InteractionSessionPayload): [number, number] {
       return [660, 620]
     case 'quick_quiz_results':
       return [660, 660]
-    case 'number_bomb':
-      return [620, 560]
+    case 'number_bomb': {
+      const cnt = Number(s.choices_count ?? s.current_choices?.length ?? 6)
+      return [640, cnt > 8 ? 670 : 620]
+    }
     case 'checkin': {
       const m = s.checkin_mode || (s.require_password !== false ? 'password' : 'none')
       if (m === 'gesture') return [460, 580]
@@ -681,7 +683,7 @@ function applyPopupShow(payload: InteractionSessionPayload) {
     if (payload.ended || payload.exploded) {
       setStatus(
         payload.exploded
-          ? `💥 炸弹引爆！数字 ${payload.exploded_number ?? payload.bomb} · 中雷者：${payload.exploded_name || ''}`
+          ? `炸弹引爆 · 数字 ${payload.exploded_number ?? payload.bomb} · 中雷者：${payload.exploded_name || ''}`
           : '游戏已结束，可关闭',
         'warn',
       )
@@ -785,7 +787,7 @@ function applyNumberBombUpdate(ev: PopupNumberBombUpdateEvent) {
     void hostBridge.setBlockClose(false)
     setStatus(
       ev.exploded
-        ? `💥 炸弹引爆！数字 ${ev.exploded_number ?? ev.bomb} · 中雷者：${ev.exploded_name || ''}`
+        ? `炸弹引爆 · 数字 ${ev.exploded_number ?? ev.bomb} · 中雷者：${ev.exploded_name || ''}`
         : '游戏已结束，可关闭',
       'warn',
     )
@@ -1308,6 +1310,10 @@ onBeforeUnmount(() => {
   min-height: 0;
   overflow-y: auto;
   padding: 18px 20px;
+}
+
+.popup-body.is-number-bomb {
+  padding: 14px 18px;
 }
 
 .center-card {

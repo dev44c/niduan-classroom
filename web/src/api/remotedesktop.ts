@@ -14,6 +14,7 @@ export interface CreateSessionResponse {
   method: string
   sdp_offer?: RTCSessionDescriptionInit
   ice_candidates?: RTCIceCandidateInit[]
+  gathering_done?: boolean
 }
 
 export interface CreateSessionOptions {
@@ -101,7 +102,7 @@ export function sendSignal(
     candidate?: RTCIceCandidateInit
     candidates?: RTCIceCandidateInit[]
   },
-): Promise<{ ok: boolean; ice_candidates?: RTCIceCandidateInit[] }> {
+): Promise<{ ok: boolean; ice_candidates?: RTCIceCandidateInit[]; gathering_done?: boolean }> {
   return api.post(`/remote-desktop/session/${sessionId}/signal`, signal, { skipErrorToast: true } as any)
 }
 

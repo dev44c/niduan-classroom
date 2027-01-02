@@ -142,6 +142,8 @@ class DeviceHub:
         # 屏幕监看帧订阅者：只有显式 subscribe_screenwatch 的 admin WS 才收高频帧，
         # 避免把大体积帧灌进 Terminal/ClientLogs/fileTransfer 等其它 admin 连接。
         self._frame_subscribers: Set[WebSocket] = set()
+        # 连续二进制帧发送超时计数（防瞬时抖动误杀；连续超限后主动关连接触发前端重连）
+        self._frame_send_timeouts: Dict[WebSocket, int] = {}
         # 订阅者可见设备集（教师作用域）：ws → frozenset(device_id) 或 None(=admin 全量)。
         # 在 subscribe() 时由路由层算好传入（hub 自身不做 DB 查询，不感知 user）。
         # 快照语义：班级指派/设备归属变化后需重连 admin WS 才生效（与 JWT 刷新一致）。
@@ -710,12 +712,15 @@ class DeviceHub:
                 "role": str(user_info.get("role") or "").strip().lower(),
             }
 
-    async def unsubscribe(self, websocket: WebSocket):
-        """取消订阅"""
+    async def unsubscribe(self, websocket: WebSocket) -> bool:
+        """取消订阅，返回该连接此前是否订阅了屏幕监看帧。"""
+        was_frame_sub = websocket in self._frame_subscribers
         self._subscribers.discard(websocket)
         self._frame_subscribers.discard(websocket)
+        self._frame_send_timeouts.pop(websocket, None)
         self._subscriber_scopes.pop(websocket, None)
         self._subscriber_users.pop(websocket, None)
+        return was_frame_sub
 
     def _scope_allows(self, websocket: WebSocket, device_id: str) -> bool:
         """该订阅者是否可见此设备（无 device_id 的消息一律可见）。"""
@@ -729,10 +734,14 @@ class DeviceHub:
     def subscribe_frames(self, websocket: WebSocket):
         """登记为屏幕监看帧订阅者（只有这些连接才会收到二进制帧）。"""
         self._frame_subscribers.add(websocket)
+        self._frame_send_timeouts.pop(websocket, None)
 
-    def unsubscribe_frames(self, websocket: WebSocket):
-        """取消屏幕监看帧订阅。"""
+    def unsubscribe_frames(self, websocket: WebSocket) -> bool:
+        """取消屏幕监看帧订阅，返回该连接此前是否在订阅集合中。"""
+        was_sub = websocket in self._frame_subscribers
         self._frame_subscribers.discard(websocket)
+        self._frame_send_timeouts.pop(websocket, None)
+        return was_sub
 
     def has_frame_subscribers(self) -> bool:
         return len(self._frame_subscribers) > 0
@@ -742,21 +751,68 @@ class DeviceHub:
 
         与 _notify_subscribers 一样用快照迭代，避免 await 期间集合被改动。
         device_id 非空时按订阅者作用域过滤（教师收不到他班设备的帧）。
+        为单连接发送加短超时并并发扇出，防止单个慢速管理端阻塞全部屏幕帧；
+        连续超时剔除时主动关闭该连接促使前端重连恢复，若无剩余订阅者则调度空闲停流。
         """
         if not self._frame_subscribers:
             return
-        dead = []
-        for ws in list(self._frame_subscribers):
-            if not self._scope_allows(ws, device_id):
-                continue
+        targets = [
+            ws for ws in list(self._frame_subscribers)
+            if self._scope_allows(ws, device_id)
+        ]
+        if not targets:
+            return
+
+        async def _send_one(ws: WebSocket):
             try:
-                await ws.send_bytes(data)
+                await asyncio.wait_for(ws.send_bytes(data), timeout=2.0)
+                self._frame_send_timeouts.pop(ws, None)
+                return None
+            except asyncio.TimeoutError:
+                strikes = self._frame_send_timeouts.get(ws, 0) + 1
+                self._frame_send_timeouts[ws] = strikes
+                if strikes >= 2:
+                    return (ws, "timeout")
+                return None
             except Exception:
-                dead.append(ws)
-        for ws in dead:
+                return (ws, "error")
+
+        if len(targets) == 1:
+            results = [await _send_one(targets[0])]
+        else:
+            results = await asyncio.gather(*(_send_one(ws) for ws in targets))
+
+        removed_any = False
+        to_close: List[WebSocket] = []
+        for item in results:
+            if item is None:
+                continue
+            ws, reason = item
+            if ws in self._frame_subscribers:
+                removed_any = True
             self._frame_subscribers.discard(ws)
+            self._frame_send_timeouts.pop(ws, None)
             if ws not in self._subscribers:
                 self._subscriber_scopes.pop(ws, None)
+                self._subscriber_users.pop(ws, None)
+            if reason == "timeout":
+                to_close.append(ws)
+
+        for ws in to_close:
+            try:
+                await asyncio.wait_for(
+                    ws.close(code=4008, reason="Screenwatch frame send timeout"),
+                    timeout=1.0,
+                )
+            except Exception:
+                pass
+
+        if removed_any and not self._frame_subscribers:
+            try:
+                from .handlers import schedule_idle_screenwatch_cleanup
+                schedule_idle_screenwatch_cleanup()
+            except Exception:
+                pass
 
     async def _notify_subscribers(self, message: dict):
         """通知所有订阅者

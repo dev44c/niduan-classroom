@@ -2673,7 +2673,7 @@ class InteractionPopupController:
                             bomb_num = nb_pl.get("exploded_number") if nb_pl.get("exploded_number") is not None else nb_pl.get("bomb")
                             exp_name = str(nb_pl.get("exploded_name") or "")
                             widgets["range"].configure(
-                                text=f"💥 炸弹：{bomb_num}" if bomb_num is not None else "游戏结束",
+                                text=f"炸弹：{bomb_num}" if bomb_num is not None else "游戏结束",
                                 text_color="#f87171",
                             )
                             widgets["turn"].configure(
@@ -2736,7 +2736,7 @@ class InteractionPopupController:
                         if last_mv:
                             mv_name = str(last_mv.get("name") or "")
                             mv_num = last_mv.get("number")
-                            mv_res = "💥 引爆！" if last_mv.get("result") == "boom" else f"安全 → {last_mv.get('low_after')}~{last_mv.get('high_after')}"
+                            mv_res = "引爆" if last_mv.get("result") == "boom" else f"安全 → {last_mv.get('low_after')}~{last_mv.get('high_after')}"
                             widgets["log"].configure(text=f"上一步：{mv_name} 选了 {mv_num}（{mv_res}）")
                         else:
                             widgets["log"].configure(text="游戏开始！避开隐藏炸弹")

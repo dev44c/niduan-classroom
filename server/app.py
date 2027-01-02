@@ -962,8 +962,14 @@ async def websocket_client(
         except Exception:
             logger.debug("capture screenbroadcast offline token failed", exc_info=True)
         await device_hub.unregister(device_id, expected_websocket=websocket)
-        # 只有确实注销了才更新数据库状态
+        # 只有确实注销了才更新数据库状态，并清理该设备的过期屏幕帧缓存
+        # （保留 _active_screenwatch_params，重连后若有订阅者会自动续推）
         if device_hub.get_connection(device_id) is None:
+            try:
+                from .websocket.handlers import clear_screenwatch_frame_cache
+                clear_screenwatch_frame_cache(device_id)
+            except Exception:
+                pass
             await run_db(update_device_status, device_id, "offline")
             if topology_handler is not None:
                 try:
@@ -975,6 +981,45 @@ async def websocket_client(
 
 
 # ===== 管理端 WebSocket（用于实时状态）=====
+
+
+async def _handle_admin_screenwatch_subscription(
+    websocket: WebSocket,
+    ws_user: dict,
+    *,
+    subscribe: bool,
+) -> bool:
+    """管理端屏幕监看二进制帧订阅开关（校验 screenwatch 许可与教师授予，并衔接空闲自动停流）。"""
+    from .websocket.handlers import (
+        cancel_idle_screenwatch_cleanup,
+        schedule_idle_screenwatch_cleanup,
+    )
+
+    if subscribe:
+        from .authz import _has_user_feature
+        if not await _has_user_feature(ws_user, "screenwatch"):
+            logger.warning(
+                "rejected admin WS screenwatch frame subscription user=%s role=%s",
+                ws_user.get("sub", ""),
+                ws_user.get("role", ""),
+            )
+            try:
+                await websocket.send_json({
+                    "type": "screenwatch_error",
+                    "code": "forbidden",
+                    "detail": "无屏幕监看权限",
+                })
+            except Exception:
+                pass
+            return False
+        device_hub.subscribe_frames(websocket)
+        cancel_idle_screenwatch_cleanup()
+        return True
+
+    was_sub = device_hub.unsubscribe_frames(websocket)
+    if was_sub and not device_hub.has_frame_subscribers():
+        schedule_idle_screenwatch_cleanup()
+    return True
 
 @app.websocket("/ws/admin")
 async def websocket_admin(websocket: WebSocket, ticket: str = Query(...)):
@@ -997,11 +1042,16 @@ async def websocket_admin(websocket: WebSocket, ticket: str = Query(...)):
         return
 
     await websocket.accept()
+    ws_user = {
+        "user_id": getattr(u, "id", None),
+        "sub": str(getattr(u, "username", "") or current_user.get("sub") or ""),
+        "role": str(getattr(u, "role", "") or current_user.get("role") or ""),
+    }
     # 教师作用域：预先算好可见设备集传给 hub（None=admin 全量）。
     # 快照语义——班级指派变化后教师需刷新页面（重连 WS）才更新可见范围。
     from .scoping import visible_device_ids
     try:
-        ws_scope = await visible_device_ids(current_user)
+        ws_scope = await visible_device_ids(ws_user)
     except Exception:
         logger.exception("compute admin WS device scope failed; default deny")
         ws_scope = []
@@ -1009,9 +1059,9 @@ async def websocket_admin(websocket: WebSocket, ticket: str = Query(...)):
         websocket,
         allowed_device_ids=ws_scope,
         user_info={
-            "user_id": getattr(u, "id", None),
-            "username": str(getattr(u, "username", "") or current_user.get("sub") or ""),
-            "role": str(getattr(u, "role", "") or current_user.get("role") or ""),
+            "user_id": ws_user["user_id"],
+            "username": ws_user["sub"],
+            "role": ws_user["role"],
         },
     )
 
@@ -1063,11 +1113,11 @@ async def websocket_admin(websocket: WebSocket, ticket: str = Query(...)):
                 await websocket.send_json({"type": "pong"})
 
             elif msg_type == "subscribe_screenwatch":
-                # 仅登记的连接才接收高频屏幕帧（二进制 BCFR），其它 admin WS 不受影响
-                device_hub.subscribe_frames(websocket)
+                # 仅已获授权且登记的连接才接收高频屏幕帧（二进制 BCFR），其它 admin WS 不受影响
+                await _handle_admin_screenwatch_subscription(websocket, ws_user, subscribe=True)
 
             elif msg_type == "unsubscribe_screenwatch":
-                device_hub.unsubscribe_frames(websocket)
+                await _handle_admin_screenwatch_subscription(websocket, ws_user, subscribe=False)
 
             elif msg_type == "subscribe_broadcast_preview":
                 # 教师 WebUI 订阅学生投屏「来源预览」:登记后本 admin WS 会收到 v3
@@ -1153,7 +1203,15 @@ async def websocket_admin(websocket: WebSocket, ticket: str = Query(...)):
     except Exception:
         pass
     finally:
-        await device_hub.unsubscribe(websocket)
+        was_frame_sub = await device_hub.unsubscribe(websocket)
+        # 仅当离开的连接曾订阅屏幕帧且已无其他帧订阅者时调度宽限停流，
+        # 避免普通非监看 admin WS 断开反复干扰空闲倒计时。
+        if was_frame_sub and not device_hub.has_frame_subscribers():
+            try:
+                from .websocket.handlers import schedule_idle_screenwatch_cleanup
+                schedule_idle_screenwatch_cleanup()
+            except Exception:
+                pass
         # 断开时注销「来源预览」订阅(否则残留死连接会被每帧 send_bytes 命中)。
         try:
             from .routers.screenbroadcast import remove_preview_subscriber
